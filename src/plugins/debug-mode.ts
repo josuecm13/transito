@@ -15,13 +15,18 @@ import {
   wheelSpeed,
   type FlyPose,
 } from '../sim/debug-fly.ts';
+import { debugFogFrame, enterDebugFog, leaveDebugFog, toggleDebugFog, type DebugFog, type FogRange } from '../sim/debug-fog.ts';
 import { coverAt } from '../world/cover.ts';
 import { sceneToSpec } from '../world/coords.ts';
 import { formatReloadLine } from '../ecs/sector-host.ts';
 import type { Vec2 } from '../world/vec.ts';
 
-/** Debug view tuning (dev tool, not world data): see the whole isthmus from the overview pose. */
+/**
+ * Debug view tuning (dev tool, not world data): see the whole isthmus from the overview pose.
+ * fogNear/fogFar apply only while the debug fog toggle (F) is off; by default the time-of-day fog stays.
+ */
 const DEBUG_VIEW = { near: 2, far: 40000, fogNear: 30000, fogFar: 60000 };
+const FAR_FOG: FogRange = { near: DEBUG_VIEW.fogNear, far: DEBUG_VIEW.fogFar };
 
 /** Debug mode: free-fly camera over the whole map, Tito and the car frozen. Off by default. */
 export const debugMode: GamePlugin = {
@@ -50,7 +55,8 @@ export const debugMode: GamePlugin = {
     let saved: FlyPose | undefined;
     let speed: number = FLY.defaultSpeed;
     let notches = 0;
-    const saveView = { near: camera.near, far: camera.far, fogNear: 0, fogFar: 0 };
+    const saveView = { near: camera.near, far: camera.far };
+    let fogState: DebugFog | undefined;
     const fogOf = (): { near: number; far: number } | undefined => {
       const f = scene.fog as { near?: number; far?: number } | null;
       return f && typeof f.near === 'number' && typeof f.far === 'number' ? (f as { near: number; far: number }) : undefined;
@@ -68,12 +74,7 @@ export const debugMode: GamePlugin = {
       camera.far = DEBUG_VIEW.far;
       camera.updateProjectionMatrix();
       const fog = fogOf();
-      if (fog) {
-        saveView.fogNear = fog.near;
-        saveView.fogFar = fog.far;
-        fog.near = DEBUG_VIEW.fogNear;
-        fog.far = DEBUG_VIEW.fogFar;
-      }
+      fogState = fog ? enterDebugFog(fog) : undefined;
       badge.style.display = 'block';
     };
     const leave = (): void => {
@@ -86,10 +87,12 @@ export const debugMode: GamePlugin = {
       camera.far = saveView.far;
       camera.updateProjectionMatrix();
       const fog = fogOf();
-      if (fog) {
-        fog.near = saveView.fogNear;
-        fog.far = saveView.fogFar;
+      if (fog && fogState) {
+        const r = leaveDebugFog(fogState, fog);
+        fog.near = r.near;
+        fog.far = r.far;
       }
+      fogState = undefined;
       badge.style.display = 'none';
     };
 
@@ -111,6 +114,22 @@ export const debugMode: GamePlugin = {
       },
     };
     ctx.services.provide(DebugModeKey, service);
+
+    // The debug fog is applied right before drawing: the time of day writes the scene fog inside
+    // view.render() (on a change), after every system has run, and must not undo the toggle.
+    const prevBeforeRender = scene.onBeforeRender;
+    scene.onBeforeRender = function (this: typeof scene, ...args: Parameters<typeof prevBeforeRender>): void {
+      prevBeforeRender.apply(this, args);
+      const fog = fogOf();
+      if (!active || !fog || !fogState) return;
+      const next = debugFogFrame(fogState, fog, FAR_FOG);
+      fogState = next.state;
+      fog.near = next.apply.near;
+      fog.far = next.apply.far;
+    };
+    ctx.own(() => {
+      scene.onBeforeRender = prevBeforeRender;
+    });
 
     const onWheel = (e: WheelEvent): void => {
       if (active && screens.top === undefined) notches -= Math.max(-3, Math.min(3, e.deltaY / 100));
@@ -136,6 +155,7 @@ export const debugMode: GamePlugin = {
     let f4Was = false;
     let f2Was = false;
     let oWas = false;
+    let fWas = false;
     ctx.addSystem({
       name: 'debug-mode-input',
       phase: 'input',
@@ -157,6 +177,9 @@ export const debugMode: GamePlugin = {
           }
         }
         oWas = o;
+        const f = c.input.isDown('KeyF');
+        if (f && !fWas && active && fogState) fogState = toggleDebugFog(fogState);
+        fWas = f;
       },
     });
 

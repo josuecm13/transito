@@ -1,0 +1,65 @@
+# Traffic signal plans (see README.md). Parsed by src/world/traffic-spec.ts.
+# Times in seconds. Rules match junctions of the street graph by class pair; overrides by coordinate (see README.md).
+# Rule classes are exactly the graph classes: avenue, collector, local, alley.
+version: 1
+
+defaults:
+  yellow: 3.0
+  all_red: 3.0            # director's requirement: every group is red this long between conflicting greens
+  pedestrian_walk: 8.0
+  pedestrian_clear: 6.0
+
+plans:
+  # Two-way crossing: north-south and east-west approaches, never together.
+  cross_two_phase:
+    groups:
+      ns: { conflicts: [ew] }
+      ew: { conflicts: [ns] }
+    phases:
+      - { groups: [ns], green: 20.0 }
+      - { groups: [ew], green: 20.0 }
+  # Same crossing with an exclusive pedestrian phase (zebra crossings).
+  cross_with_crosswalk:
+    groups:
+      ns: { conflicts: [ew] }
+      ew: { conflicts: [ns] }
+    phases:
+      - { groups: [ns], green: 20.0 }
+      - { groups: [ew], green: 20.0 }
+      - { pedestrian: true }
+  # Avenue with a side street: the avenue gets the long green.
+  avenue_side:
+    groups:
+      avenue: { conflicts: [side] }
+      side: { conflicts: [avenue] }
+    phases:
+      - { groups: [avenue], green: 35.0 }
+      - { groups: [side], green: 12.0 }
+      - { pedestrian: true }
+
+rules:
+  - { between: [avenue, avenue], plan: cross_with_crosswalk, crosswalk: true }
+  - { between: [avenue, collector], plan: avenue_side, crosswalk: true }
+  - { between: [avenue, local], plan: avenue_side, crosswalk: true }
+  - { between: [collector, collector], plan: none, crosswalk: true }
+  - { between: [local, local], plan: none, crosswalk: false }
+
+overrides: []
+# Example:
+#  - { at: [1200, 800], tolerance: 15, plan: cross_two_phase, crosswalk: false }
+
+# Headless simulator demand (src/sim/traffic-sim.ts). Abstract queues, no cars on the map.
+demand:
+  arrivals_per_min:       # vehicles per minute arriving on ONE approach arm, by the arm's street class
+    avenue: 10
+    collector: 6
+    local: 3
+    alley: 1
+  saturation_flow: 0.5    # vehicles per second leaving ONE arm while its group is green (~1800 veh/h)
+  yellow_discharge: 0.5   # fraction of saturation_flow that still leaves during yellow (0..1)
+  pedestrians_per_min: 2  # per crosswalk (one crosswalk per arm at a junction with crosswalk: true)
+
+simulation:               # defaults; a scenario (scenarios.yaml) or the CLI can replace them
+  seed: 1
+  duration: 600           # seconds
+  dt: 0.05                # seconds per step

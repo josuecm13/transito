@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sistema de tráfico: análisis de riesgo por opción</title>
+<style>
+:root{--bg:#10131a;--fg:#e8ebf2;--mut:#98a2b8;--acc:#f2b84b;--card:#1a1f2b;--line:#2c3446;--lo:#2f7d4f;--mid:#b8892a;--hi:#b04040}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+.slide{display:none;position:absolute;inset:0;padding:5vh 7vw 9vh;overflow:auto;flex-direction:column;justify-content:center}
+.slide.active{display:flex}
+h1{font-size:clamp(2rem,5vw,3.6rem);margin:0 0 .4em;line-height:1.1}
+h2{font-size:clamp(1.4rem,3vw,2.2rem);margin:0 0 .6em;color:var(--acc)}
+.tag{color:var(--acc);font-weight:700;letter-spacing:.08em;text-transform:uppercase;font-size:.85rem;margin-bottom:.6em}
+p,li{font-size:clamp(1rem,1.9vw,1.4rem);line-height:1.5}
+ul{padding-left:1.2em;margin:.3em 0}
+.mut{color:var(--mut)}
+code{background:var(--card);padding:.1em .35em;border-radius:4px;font-size:.92em}
+table{border-collapse:collapse;width:100%;font-size:clamp(.85rem,1.5vw,1.15rem)}
+th,td{border:1px solid var(--line);padding:.55em .7em;text-align:left;vertical-align:top}
+th{background:var(--card);color:var(--acc)}
+td.c{text-align:center;font-weight:700}
+.lo{background:var(--lo)}.mid{background:var(--mid)}.hi{background:var(--hi)}
+.verdict{margin-top:1em;padding:.7em 1em;border-left:5px solid var(--acc);background:var(--card);font-size:clamp(1rem,1.8vw,1.3rem)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:2em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6em 1.1em}
+#hud{position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:1.2vh 2vw;color:var(--mut);font-size:.95rem;background:linear-gradient(transparent,var(--bg) 60%)}
+#hud button{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:.3em .9em;cursor:pointer;font-size:1rem}
+@media(max-width:800px){.cols{grid-template-columns:1fr}}
+@media print{
+ html,body{height:auto;background:#fff;color:#000}
+ .slide{display:flex!important;position:static;page-break-after:always;break-after:page;min-height:100vh;padding:1.5cm;overflow:visible}
+ #hud{display:none}
+ :root{--bg:#fff;--fg:#000;--card:#f2f2f2;--line:#999;--mut:#444;--acc:#7a4a00}
+ .lo,.mid,.hi{color:#000}.lo{background:#9fd4b1}.mid{background:#f0d58a}.hi{background:#e8a0a0}
+}
+</style>
+</head>
+<body>
+
+<section class="slide">
+<div class="tag">Acto 1 / H1 · 2026-11-29</div>
+<h1>Sistema de tráfico: análisis de riesgo por opción</h1>
+<p class="mut">Cinco opciones (A–E) de colocación y alcance, con riesgos, mitigaciones y recomendación.</p>
+<p class="mut">Navegar: flechas, espacio o clic. Imprimir: una diapositiva por página.</p>
+</section>
+
+<section class="slide">
+<h2>Punto de partida (verificado)</h2>
+<ul>
+<li>No existe código de tráfico, cruces ni cebras en <code>src/</code>.</li>
+<li>El único vehículo es el carro del jugador (<code>src/plugins/vehicle.ts</code>), modelo cinemático arcade.</li>
+<li>No hay grafo de carriles ni conducción IA; <code>scale.lane</code> y <code>scale.traffic</code> solo son unidades de ancho.</li>
+<li>Regla del proyecto: un acto a la vez; el Acto 1 necesita tráfico, pero el hito actual es H0; los specs cambian antes que el código.</li>
+</ul>
+</section>
+
+<section class="slide">
+<h2>Qué es una intersección hoy</h2>
+<ul>
+<li>Sin tipo y sin id estable: es un nodo del grafo de calles con grado ≥ 3 (<code>src/world/walk-graph.ts:24</code>; <code>GraphNode {id,x,y,pinned}</code> en <code>planar-graph.ts:60</code>).</li>
+<li>Calles generadas por semilla (<code>spec.blockout.seed</code>) y perfiles de sección (<code>specs/map/sections/*.json</code>: el-corredor, casco-historic-grid, ciudad-avenues, colon-lowrise, pacific-waterfront).</li>
+<li>Misma semilla = mismas calles; cambiar un perfil o parámetro renumera o mueve nodos.</li>
+<li>Clases: avenue | collector | local | alley; aristas con <code>cls</code>, <code>width</code>, <code>sidewalk</code>, <code>routeId</code>. Hay aristas frame en los bordes de sección.</li>
+<li>El grafo peatonal ya crea aristas <code>crossing</code> en cada nodo de grado ≥ 3; los peatones eligen salida al azar, sin noción de semáforo.</li>
+</ul>
+</section>
+
+<section class="slide">
+<h2>Matriz: opciones vs. nivel de riesgo</h2>
+<table>
+<tr><th>Opción</th><th>Eje</th><th>Riesgo técnico</th><th>Riesgo de proceso / spec</th><th>Costo de autoría</th><th>Veredicto</th></tr>
+<tr><td>A. Reglas + overrides</td><td>Colocación</td><td class="c mid">Medio</td><td class="c mid">Medio</td><td class="c lo">Bajo</td><td class="c lo">Adoptar</td></tr>
+<tr><td>B. Solo manual</td><td>Colocación</td><td class="c lo">Bajo</td><td class="c mid">Medio</td><td class="c hi">Alto</td><td class="c mid">Solo como override</td></tr>
+<tr><td>C. Todo automático</td><td>Colocación</td><td class="c mid">Medio</td><td class="c hi">Alto</td><td class="c lo">Nulo</td><td class="c hi">Descartar</td></tr>
+<tr><td>D. Señales + simulador headless</td><td>Alcance</td><td class="c lo">Bajo</td><td class="c lo">Bajo</td><td class="c lo">Bajo</td><td class="c lo">Adoptar</td></tr>
+<tr><td>E. Autos IA simples</td><td>Alcance</td><td class="c hi">Alto</td><td class="c hi">Alto</td><td class="c mid">Medio</td><td class="c mid">Después de D</td></tr>
+</table>
+<p class="mut">Niveles cualitativos, derivados de las tablas por opción. Magnitudes en tiempo o esfuerzo: por medir.</p>
+</section>
+
+<!-- A -->
+<section class="slide">
+<div class="tag">Opción A · Colocación</div>
+<h2>Reglas + overrides por coordenada</h2>
+<ul>
+<li>Spec nuevo <code>specs/traffic/signals.yaml</code>: reglas por clase de calle (p. ej. avenue × avenue) y overrides por coordenada.</li>
+<li>El director conserva el control puntual; el resto se coloca solo.</li>
+<li>Encaja con "los specs son la fuente de verdad" y con el parser validado a mano.</li>
+<li>Sin cambio de spec no hay código: primero el spec, luego el generador de señales.</li>
+</ul>
+</section>
+
+<section class="slide">
+<div class="tag">Opción A · Riesgos</div>
+<table>
+<tr><th>Riesgo</th><th>Prob.</th><th>Impacto</th><th>Mitigación</th></tr>
+<tr><td>Overrides se desplazan cuando el generador o un perfil mueven nodos</td><td class="c hi">Alta</td><td class="c mid">Medio</td><td>Tolerancia de snap + validador que falla ante overrides huérfanos</td></tr>
+<tr><td>Reglas colocan de más o de menos en mallas irregulares tipo San Miguelito (muchos local × local y callejones)</td><td class="c mid">Media</td><td class="c mid">Medio</td><td>Regla por defecto "sin semáforo" para local/alley; mínimo de clase configurable; vista previa en overlay</td></tr>
+<tr><td>T (grado 3) y cruce de 4 ramales requieren planes de fase distintos</td><td class="c mid">Media</td><td class="c mid">Medio</td><td>Plantillas de fase por grado; test por plantilla</td></tr>
+<tr><td>Nodos frame/borde de sección (puertos) no son intersecciones reales</td><td class="c mid">Media</td><td class="c lo">Bajo</td><td>Excluir aristas frame de las reglas; test que lo asegure</td></tr>
+<tr><td>Crece el esquema del spec en un parser escrito a mano (sin zod)</td><td class="c mid">Media</td><td class="c lo">Bajo</td><td>Esquema mínimo al inicio; errores con ruta; guard tests mutation-checked</td></tr>
+</table>
+</section>
+
+<section class="slide">
+<div class="tag">Opción A · Veredicto</div>
+<h2>Adoptar, con validador desde el primer día</h2>
+<p>Mejor equilibrio entre control del director y costo de autoría. El riesgo principal (deriva de coordenadas) es acotable con un validador que falle, no con disciplina manual.</p>
+<div class="verdict">Condición: el validador de overrides huérfanos entra en la misma tarjeta que el spec.</div>
+</section>
+
+<!-- B -->
+<section class="slide">
+<div class="tag">Opción B · Colocación</div>
+<h2>Solo manual por coordenada</h2>
+<ul>
+<li>Cada semáforo y cada cebra se declara a mano en el spec.</li>
+<li>Pro: control total del director; código más simple (sin reglas).</li>
+<li>Contra: todo depende de coordenadas que el generador puede mover.</li>
+</ul>
+</section>
+
+<section class="slide">
+<div class="tag">Opción B · Riesgos</div>
+<table>
+<tr><th>Riesgo</th><th>Prob.</th><th>Impacto</th><th>Mitigación</th></tr>
+<tr><td>No escala a 5 perfiles ni al istmo completo</td><td class="c hi">Alta</td><td class="c hi">Alto</td><td>Limitar a la zona del acto activo; resto sin señales</td></tr>
+<tr><td>Cada regeneración invalida coordenadas</td><td class="c hi">Alta</td><td class="c hi">Alto</td><td>Mismo validador de huérfanos que A; congelar semilla/perfil</td></tr>
+<tr><td>Costo de autoría alto (cantidad de intersecciones: por medir)</td><td class="c hi">Alta</td><td class="c mid">Medio</td><td>Herramienta que liste intersecciones candidatas</td></tr>
+</table>
+<div class="verdict">Pro: control total y código mínimo. Se conserva como mecanismo de override dentro de A.</div>
+</section>
+
+<!-- C -->
+<section class="slide">
+<div class="tag">Opción C · Colocación</div>
+<h2>Todo automático, sin spec editable</h2>
+<ul>
+<li>El código decide dónde van semáforos y cebras a partir del grafo.</li>
+<li>Pro: cero autoría.</li>
+<li>Contra: el director no puede corregir nada sin tocar código.</li>
+</ul>
+</section>
+
+<section class="slide">
+<div class="tag">Opción C · Riesgos</div>
+<table>
+<tr><th>Riesgo</th><th>Prob.</th><th>Impacto</th><th>Mitigación</th></tr>
+<tr><td>Viola "los specs son la fuente de verdad" y "el director decide"</td><td class="c hi">Cierta</td><td class="c hi">Alto</td><td>Ninguna dentro de la opción; exige un spec, o sea A</td></tr>
+<tr><td>Sin forma de ajustar tiempos por intersección ni marcar cebras</td><td class="c hi">Alta</td><td class="c mid">Medio</td><td>Constantes globales; limitado</td></tr>
+<tr><td>Difícil de probar de forma determinista (heurísticas ligadas al generador)</td><td class="c mid">Media</td><td class="c mid">Medio</td><td>Snapshots por semilla; frágiles ante cambios de perfil</td></tr>
+</table>
+<div class="verdict">Descartar. Su única ventaja (cero autoría) la cubren las reglas de A.</div>
+</section>
+
+<!-- D -->
+<section class="slide">
+<div class="tag">Opción D · Alcance</div>
+<h2>Señales + simulador headless (sin autos IA)</h2>
+<ul>
+<li>Módulo puro en <code>src/sim</code>, paso fijo (<code>fixed-step.ts</code>), con colas abstractas por acceso.</li>
+<li>Cabezas de semáforo dibujadas y overlay de depuración para que el director lo vea.</li>
+<li>Pro: testable, pequeño, determinista; la regla de 3 s en rojo total es un invariante verificable.</li>
+</ul>
+</section>
+
+<section class="slide">
+<div class="tag">Opción D · Riesgos</div>
+<table>
+<tr><th>Riesgo</th><th>Prob.</th><th>Impacto</th><th>Mitigación</th></tr>
+<tr><td>Las colas abstractas pueden no predecir el comportamiento con autos reales (deriva del modelo)</td><td class="c mid">Media</td><td class="c mid">Medio</td><td>Interfaz de acceso estable; E se acopla a la misma interfaz; no afirmar métricas de flujo</td></tr>
+<tr><td>Menos visible para el director en el juego</td><td class="c mid">Media</td><td class="c mid">Medio</td><td>Overlay de depuración + cabezas de semáforo renderizadas</td></tr>
+<tr><td>Los peatones necesitan compuertas en aristas <code>crossing</code>; si no, la fase de cebra es cosmética</td><td class="c hi">Alta</td><td class="c mid">Medio</td><td>Gate en follower/nextEdge ligado a la fase; test del invariante peatonal</td></tr>
+</table>
+</section>
+
+<section class="slide">
+<div class="tag">Opción D · Veredicto</div>
+<h2>Adoptar ahora</h2>
+<p>Es la opción más pequeña que entrega valor verificable. Sus riesgos son de visibilidad y de acoplamiento, ambos mitigables sin código nuevo de fondo.</p>
+<div class="verdict">Los invariantes de la siguiente diapositiva son la definición de "terminado".</div>
+</section>
+
+<!-- E -->
+<section class="slide">
+<div class="tag">Opción E · Alcance</div>
+<h2>Incluir autos IA simples</h2>
+<ul>
+<li>Pago visible: calles con vida.</li>
+<li>Pero requiere una base que no existe: carriles por arista, conectores en intersecciones y giros.</li>
+<li>Hoy solo hay un carro cinemático del jugador y no hay conducción IA.</li>
+</ul>
+</section>
+
+<section class="slide">
+<div class="tag">Opción E · Riesgos</div>
+<table>
+<tr><th>Riesgo</th><th>Prob.</th><th>Impacto</th><th>Mitigación</th></tr>
+<tr><td>Exige un grafo de carriles inexistente (carriles por arista, conectores, giros): base nueva</td><td class="c hi">Cierta</td><td class="c hi">Alto</td><td>Tarjeta propia previa, con spec primero</td></tr>
+<tr><td>Colisiones con Rapier y con el carro del jugador</td><td class="c hi">Alta</td><td class="c hi">Alto</td><td>IA cinemática sin cuerpo dinámico al inicio; reglas de contacto en spec</td></tr>
+<tr><td>Rendimiento en móvil (H5) y en el equipo de desarrollo de 16 GB (presupuesto: por medir)</td><td class="c mid">Media</td><td class="c hi">Alto</td><td>Tope de autos por sector; medir antes de ampliar</td></tr>
+<tr><td>Deadlock / gridlock en intersecciones irregulares generadas</td><td class="c hi">Alta</td><td class="c mid">Medio</td><td>Simulación headless con tests de bloqueo (apoyada en D)</td></tr>
+<tr><td>Desborda el alcance de H0/H1</td><td class="c hi">Alta</td><td class="c hi">Alto</td><td>Diferir hasta que los invariantes de D estén en verde</td></tr>
+</table>
+</section>
+
+<section class="slide">
+<div class="tag">Opción E · Veredicto</div>
+<h2>Diferir: tarjeta posterior</h2>
+<p>Es el mayor riesgo y el mayor pago visible. Se vuelve más segura cuando D ya garantiza las fases y los invariantes.</p>
+<div class="verdict">Puerta de entrada: invariantes de D en verde y grafo de carriles especificado en <code>specs/</code>.</div>
+</section>
+
+<!-- Invariants -->
+<section class="slide">
+<h2>Invariantes que el simulador debe probar</h2>
+<ul>
+<li><b>3 s de rojo total</b> entre verdes en conflicto.</li>
+<li><b>Nunca dos verdes en conflicto</b> al mismo tiempo.</li>
+<li><b>Peatón camina solo</b> mientras todos los accesos vehiculares que cruzan ese paso están en rojo.</li>
+<li><b>Determinismo del ciclo</b> con la misma semilla y las mismas entradas.</li>
+<li>Cada guard test se verifica por mutación: romper lo protegido, ver rojo, restaurar, ver verde.</li>
+</ul>
+</section>
+
+<section class="slide">
+<h2>Recomendación</h2>
+<div class="cols">
+<div class="card"><h3>Ahora</h3>
+<ul><li><b>A + D</b>: reglas con overrides y simulador headless.</li><li>B vive dentro de A como mecanismo de override.</li></ul></div>
+<div class="card"><h3>Después</h3>
+<ul><li><b>E</b> como tarjeta posterior, con los invariantes de D en verde.</li><li>C descartada.</li></ul></div>
+</div>
+<div class="verdict">Orden: spec de señales → validador de overrides → simulador + invariantes → compuertas peatonales y overlay.</div>
+</section>
+
+<section class="slide">
+<h2>Preguntas abiertas para el director</h2>
+<ul>
+<li>¿Qué clases de calle llevan semáforo por defecto: solo avenue × avenue, o también collector?</li>
+<li>¿Las cebras se marcan solo en overrides o también por regla?</li>
+<li>¿Los peatones deben esperar la fase (compuerta real) o basta una señal visual en H1?</li>
+<li>¿Tiempos de fase por clase o por intersección? (duración verde: por medir)</li>
+<li>¿Qué hito admite autos IA (E)? ¿Después de H1 o más adelante?</li>
+<li>¿El overlay de depuración debe quedar en el build final o solo en desarrollo?</li>
+</ul>
+<p class="mut">Las decisiones se registran en <code>specs/story/open-questions.md</code> o en el spec de tráfico, según corresponda.</p>
+</section>
+
+<div id="hud"><button id="prev" aria-label="Anterior">&larr;</button><span id="ctr"></span><button id="next" aria-label="Siguiente">&rarr;</button></div>
+
+<script>
+(function(){
+ var s=[].slice.call(document.querySelectorAll('.slide')),i=0,c=document.getElementById('ctr');
+ function go(n){i=Math.max(0,Math.min(s.length-1,n));s.forEach(function(e,k){e.classList.toggle('active',k===i)});c.textContent=(i+1)+' / '+s.length;try{history.replaceState(null,'','#'+(i+1))}catch(e){}}
+ document.addEventListener('keydown',function(e){
+  if(['ArrowRight','PageDown',' ','Enter'].indexOf(e.key)>-1){e.preventDefault();go(i+1)}
+  else if(['ArrowLeft','PageUp','Backspace'].indexOf(e.key)>-1){e.preventDefault();go(i-1)}
+  else if(e.key==='Home')go(0);else if(e.key==='End')go(s.length-1)});
+ document.addEventListener('click',function(e){if(e.target.closest('#hud'))return;go(e.clientX<innerWidth*.25?i-1:i+1)});
+ document.getElementById('prev').onclick=function(){go(i-1)};
+ document.getElementById('next').onclick=function(){go(i+1)};
+ go((parseInt(location.hash.slice(1),10)||1)-1);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,23 @@
+# Named headless traffic scenarios (see README.md, "Demanda y simulación headless").
+# Parsed by src/sim/traffic-scenarios.ts. Run: npm run traffic:sim -- --scenario <name>
+# junctions: all, or a list of street-graph node ids that carry a placed signal.
+# Fault injection is test-only and is rejected here.
+version: 1
+
+scenarios:
+  act1-baseline:
+    description: Act 1 corridor, shipped demand, 10 minutes.
+    junctions: all
+    duration: 600
+
+  act1-rush-hour:
+    description: Act 1 corridor at twice the shipped demand (vehicles and pedestrians).
+    junctions: all
+    duration: 600
+    overrides: { demand_multiplier: 2 }
+
+  act1-long-run:
+    description: One hour with another seed; checks invariants and determinism over many cycles.
+    junctions: all
+    duration: 3600
+    seed: 7

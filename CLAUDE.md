@@ -73,6 +73,30 @@ de esta lista se consultan con el director.
 - Los hitos del acto activo están en `specs/milestones/act-1.md`. Hito actual: **H0, corredor
   caminable**.
 
+## Sistema de tráfico (señales + simulador)
+
+- Specs en `specs/traffic/` (`README.md`, `signals.yaml`, `scenarios.yaml`); código en
+  `src/sim/signals.ts`, `src/sim/traffic-sim.ts`, `src/sim/traffic-invariants.ts`,
+  `src/sim/traffic-scenarios.ts`, `src/world/traffic-spec.ts`, `src/world/traffic-junctions.ts`.
+  El spec manda: si hay que cambiar el comportamiento, primero se cambia el spec.
+- Un cruce es un nodo del grafo de calles de grado >= 3 sin aristas `frame` (no tiene id estable:
+  se regenera con la semilla). Los semáforos se colocan por reglas por clase de calle
+  (`avenue|collector|local|alley`) y overrides por coordenada; un override que no coincide con
+  ningún cruce hace fallar la validación (`validateOverrides`).
+- Reglas del controlador: despeje en rojo de 3 s (`all_red`) antes de que un grupo en conflicto
+  pase a verde; nunca dos grupos en conflicto en verde/amarillo a la vez; la fase peatonal es
+  exclusiva (todos los grupos de vehículos en rojo). `plan: none` + `crosswalk: true` es una cebra
+  sin semáforo.
+- Simulador headless, determinista y con semilla: `npm run traffic:sim -- --scenario act1-baseline`
+  (sale con 1 si el monitor de invariantes detecta una violación). Act 1: 221 cruces, 7 señales.
+- Estado: señales, colocación y simulador listos; falta el overlay de depuración, las cabezas de
+  semáforo y que los peatones respeten las señales; después, autos IA (requiere un grafo de
+  carriles que aún no existe). Los autos IA no se construyen hasta que lo anterior pase sus
+  verificaciones.
+- Cualquier prueba guardia del tráfico se rompe a propósito y debe fallar antes de contarla (como
+  en "Validación").
+- Handoff para la siguiente sesión: `.claude/orchestrator/runs/2026-11-29-handoff-traffic-signals.md`.
+
 ## Git
 
 Repo personal: el remoto debe usar el host `github-personal` (ver `../AGENTS.md`). Commit y push

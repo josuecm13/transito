@@ -37,6 +37,7 @@ const CONTROLS: ReadonlyArray<readonly [string, string]> = [
   ['Modo debug (ver todo el mapa)', 'F2'],
   ['Volar (debug)', 'WASD / Espacio / C'],
   ['Vista general (debug)', 'O'],
+  ['Niebla on/off (debug)', 'F'],
   ['Velocidad (debug)', 'Rueda'],
 ];
 
