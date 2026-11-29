@@ -11,8 +11,9 @@ import type { SectionProfile } from '../../spec.ts';
 import type { EdgeProps, StreetClass } from '../planar-graph.ts';
 import { PlanarGraph, segmentIntersection } from '../planar-graph.ts';
 import type { SectionPort } from './ports.ts';
-import { addDeadEnds, alignJogs, splitFaces, type LayerContext } from './network.ts';
-import { normalQuantile, sectionParams } from './params.ts';
+import { addDeadEnds, alignJogs, splitFaces, streetLength, type LayerContext } from './network.ts';
+import { layAvenues, layCrossStreets, type AvenueResult, type CrossResult } from './avenues.ts';
+import { alignedTo, normalQuantile, sectionParams } from './params.ts';
 import { ringAreaSigned as ringArea } from './outline.ts';
 import * as D from './dmath.ts';
 
@@ -24,7 +25,21 @@ export interface SectionInfo {
   /** Every street end crossing the boundary: avenues passing through first, then the chosen openings. */
   ports: SectionPort[];
   stats: { streetCuts: number; deadEnds: number; alleyCuts: number };
+  /** The avenue layer (profiles with an `avenues` block): absent otherwise. */
+  avenues?: AvenueResult;
+  /** The cross streets laid between the avenues (same profiles). */
+  cross?: CrossResult;
+  /** Profile blocks the generator does not build yet (see PENDING_FEATURES): declared in the profile, NOT in the section. */
+  pending: string[];
 }
+
+/**
+ * Hook for the next card: profile blocks (`towers` is built, by section/towers.ts after the city step: it needs the lots, so it is not a SectionInfo feature) that describe features with geometry of their own. The generator reads none of
+ * them yet; a profile that declares one gets it named in `SectionInfo.pending` so the gap is reported, never silent.
+ *   roundabouts  islands at avenue crossings (radius, junction classes, per km2)
+ *   bridges      decks over the canal (span, clearance, where)
+ */
+export const PENDING_FEATURES = ['roundabouts', 'bridges'] as const;
 
 export class SectionError extends Error {}
 
@@ -34,6 +49,8 @@ export interface SectionInput {
   outline: Vec2[];
   /** street_styles.hierarchy: width / sidewalk per generated class. */
   hierarchy: Record<string, { width: number; sidewalk: number }>;
+  /** street_profiles.arterial: carriageway / sidewalk of a generated main avenue (class `avenue`). Needed when the profile has `avenues`. */
+  avenue?: { width: number; sidewalk: number };
   rng: Rng;
 }
 
@@ -70,6 +87,10 @@ export function generateSection(input: SectionInput): SectionInfo {
     return { cls: cls as StreetClass, width: h.width, sidewalk: h.sidewalk, fixed: false, district };
   };
   const boundaryProps = propsOf(p.boundaryClass);
+  const avenueProps = (): EdgeProps => {
+    if (!input.avenue) throw new SectionError(`section ${profile.id}: the profile has avenues but no avenue carriageway (street_profiles.arterial) was given`);
+    return { cls: 'avenue', width: input.avenue.width, sidewalk: input.avenue.sidewalk, fixed: false, district };
+  };
   if (Math.abs(boundaryProps.width - p.portWidth) > 0.5) {
     throw new SectionError(`section ${profile.id}: ports.width_m ${p.portWidth} does not match the ${p.boundaryClass} carriageway ${boundaryProps.width}`);
   }
@@ -117,19 +138,26 @@ export function generateSection(input: SectionInput): SectionInfo {
   }
   if (chosen < want) throw new SectionError(`section ${profile.id}: could place only ${chosen} of ${want} openings`);
 
+  // 3b. Avenue layer: parallel avenues at the measured spacing (profiles with an `avenues` block).
+  const avenues = p.avenues ? layAvenues(lc, { rng: rng.fork('avenues'), heavy: avenueProps(), light: propsOf('collector'), through: through.map((t) => ({ at: t.crossing, width: t.width })) }) : undefined;
+  // The layers between the avenues follow the grid the avenues run along.
+  if (avenues) lc.params = alignedTo(p, avenues.direction);
+  // 3c. Cross streets between the avenues, with the street km that is left.
+  const areaKm2 = Math.abs(ringArea(outline)) / 1e6;
+  const cross = avenues ? layCrossStreets(lc, { rng: rng.fork('cross'), direction: avenues.direction, areaM2: areaKm2 * 1e6, budgetLength: p.streetKmPerKm2 * areaKm2 * 1000 - streetLength(graph, outline) }) : undefined;
+
   // 4. Street layer: faces down to the size the measured junction density implies.
   const meanFace = 1e6 / (p.intersectionsPerKm2 * p.facesPerNode);
   const sigma = p.block.sigma;
   const segSigma = D.log(p.segment.p90 / p.segment.p10) / (2 * normalQuantile(0.9));
   // Junction budget: the measured density x area, less what the dead ends will add (each spur adds a dead end and a T).
-  const areaKm2 = Math.abs(ringArea(outline)) / 1e6;
   const budget = p.intersectionsPerKm2 * areaKm2;
   const streetCuts = splitFaces(lc, {
     maxJunctions: Math.floor(budget * (1 - 2 * p.mix.deadEnd)),
     // Street km budget; every junction node will bring d / (1 - 2d) dead-end spurs, each about one mean segment long.
     maxLength: p.streetKmPerKm2 * areaKm2 * 1000,
     reservePerJunction: (p.mix.deadEnd / (1 - 2 * p.mix.deadEnd)) * p.segment.p50 * D.exp((segSigma * segSigma) / 2),
-    cls: p.boundaryClass,
+    cls: p.streetClass,
     median: meanFace / D.exp((sigma * sigma) / 2),
     sigma,
     junctionMix: true,
@@ -138,11 +166,18 @@ export function generateSection(input: SectionInput): SectionInfo {
   });
   alignJogs(lc);
   // 5. Dead ends up to the measured share.
-  const deadEnds = addDeadEnds(lc, rng.fork('deadends'));
+  // With avenues and cross streets laid the km budget is the limit: spurs stop when it is used (Act 1 keeps its unbounded spurs).
+  const deadEnds = addDeadEnds(lc, rng.fork('deadends'), p.avenues ? p.streetKmPerKm2 * areaKm2 * 1000 : undefined);
   // 6. Alley layer: faces down to the measured block band.
-  const alleyCuts = splitFaces(lc, { cls: ALLEY, median: p.block.p50, sigma, junctionMix: false, rng: rng.fork('alleys'), maxRounds: MAX_ROUNDS });
+  // The size a face is cut down to is drawn once per face and every piece keeps it, so a face with a small draw yields MANY small
+  // blocks: the blocks (counted) follow a log-normal whose median is exp(sigma^2) times lower than the draws'. Profiles with a wide
+  // block band (sigma 1.2 for the avenue grid) draw from the shifted median so the blocks come out at the measured one. Profiles without
+  // avenues (Act 1, sigma 0.4: 16 %) keep the draw they were calibrated with.
+  const alleyMedian = p.avenues ? p.block.p50 * D.exp(sigma * sigma) : p.block.p50;
+  const alleyCuts = splitFaces(lc, { cls: ALLEY, median: alleyMedian, sigma, junctionMix: false, rng: rng.fork('alleys'), maxRounds: MAX_ROUNDS });
 
-  return { id: profile.id, district, outline, ports, stats: { streetCuts, deadEnds, alleyCuts } };
+  const pending = PENDING_FEATURES.filter((k) => (profile as unknown as Record<string, unknown>)[k] !== undefined);
+  return { id: profile.id, district, outline, ports, stats: { streetCuts, deadEnds, alleyCuts }, ...(avenues ? { avenues } : {}), ...(cross ? { cross } : {}), pending };
 }
 
 // ------------------------------------------------------------------ ring helpers

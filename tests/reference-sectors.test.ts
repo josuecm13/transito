@@ -50,10 +50,10 @@ function toMapData(f: Fixture) {
 }
 
 // The two areas the real engine already stores (same bboxes as world.yaml).
-const LA_CARPIO = fixture('la-carpio');
+const TORRIJOS = fixture('torrijos-carter');
 const SANTA_ANA = fixture('santa-ana');
 const SEEDED = [
-  { f: LA_CARPIO, bbox: [-84.1560494, 9.9581759, -84.1430313, 9.9666528], context: 'San José, Costa Rica' },
+  { f: TORRIJOS, bbox: [-79.49493882595787, 9.074706755300037, -79.48766117404212, 9.081893244699964], context: 'Panama City, Panama' },
   { f: SANTA_ANA, bbox: [-79.5511906, 8.9461305, -79.5203161, 8.9723801], context: 'Panamá' },
 ];
 // A new, unpinned sector (~0.9 km²) the fake engine does not know yet.
@@ -134,7 +134,7 @@ class FakeEngine {
         status: 'importing',
         place_name: null,
         place_context: null,
-        mapData: toMapData(LA_CARPIO),
+        mapData: toMapData(TORRIJOS),
       });
       return this.json(res, 202, { import_area_id: id, events_url: `/import-areas/${id}/events` });
     }
@@ -203,7 +203,7 @@ function workspace(withNewSector = false) {
   copyFileSync(join(ROOT, 'specs/map/street-metrics.yaml'), metrics);
   if (withNewSector) {
     const text = readFileSync(world, 'utf8');
-    const anchor = '          note: "San José, Costa Rica — barrio informal"\n';
+    const anchor = '          note: "San Miguelito, Belisario Frías, Panama"\n';
     assert.ok(text.includes(anchor), 'world.yaml anchor for the test sector moved');
     writeFileSync(world, text.replace(anchor, anchor + NEW_SECTOR));
   }
@@ -236,7 +236,7 @@ test('(a) existing areas are reused: zero POSTs, map-data metrics with provenanc
   const r = await run(ws);
   assert.equal(r.code, 0, r.stderr);
   assert.equal(engine.posts, 0, engine.requests.join('\n'));
-  assert.ok(engine.requests.includes(`GET /import-areas/${LA_CARPIO.import_area_id}/map-data?mode=filter`));
+  assert.ok(engine.requests.includes(`GET /import-areas/${TORRIJOS.import_area_id}/map-data?mode=filter`));
 
   const text = readFileSync(ws.metrics, 'utf8');
   // Header comments, query and band survive byte for byte.
@@ -246,20 +246,20 @@ test('(a) existing areas are reused: zero POSTs, map-data metrics with provenanc
   assert.equal(tail(text), tail(original));
 
   const refs = refsOf(ws.metrics);
-  const lc = refs['La Carpio']!;
+  const lc = refs['Torrijos Carter']!;
   assert.equal(lc.method, 'map-data');
-  assert.equal(lc.import_area_id, LA_CARPIO.import_area_id);
+  assert.equal(lc.import_area_id, TORRIJOS.import_area_id);
   assert.equal(lc.attribution, '© OpenStreetMap contributors');
   assert.deepEqual(lc.bbox, SEEDED[0]!.bbox);
-  assert.equal(lc.place_name, 'La Carpio');
+  assert.equal(lc.place_name, 'Belisario Frías');
   assert.equal(lc.extracted, '2026-11-01');
   // km2 reproduces PostGIS st_area(bbox::geography).
-  assert.ok(Math.abs(lc.km2 - 1.338399067394495) / 1.338399067394495 < 1e-6, String(lc.km2));
+  assert.ok(Math.abs(lc.km2 - 0.6359217309537539) / 0.6359217309537539 < 1e-6, String(lc.km2));
   assert.ok(Math.abs(refs['Santa Ana']!.km2 - 9.857293894808292) / 9.857293894808292 < 1e-6);
-  // And the metrics agree with the frozen SQL values (issue #7 Evidence).
-  assert.equal(lc.metrics.blocks_measured, 53);
-  assert.ok(Math.abs(lc.metrics.intersections_per_km2! - 156.904) / 156.904 < 0.02);
-  assert.ok(Math.abs(lc.metrics.t_share! - 0.6) <= 0.01);
+  // And the metrics agree with the frozen clipped-density values in street-metrics.yaml.
+  assert.equal(lc.metrics.blocks_measured, 39);
+  assert.ok(Math.abs(lc.metrics.intersections_per_km2! - 242.168) / 242.168 < 0.02);
+  assert.ok(Math.abs(lc.metrics.t_share! - 0.526) <= 0.01);
 });
 
 test('(b) new sector: one POST, events followed to completed', async () => {

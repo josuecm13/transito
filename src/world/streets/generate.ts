@@ -41,6 +41,7 @@ import type { SectionInfo } from './section/section.ts';
 import { generateSection } from './section/section.ts';
 import { buildOutline } from './section/outline.ts';
 import { sectionParams } from './section/params.ts';
+import { mergeSmallBlocks } from './section/tiny.ts';
 
 /** Generator constants that are not spec data (the tuning knobs that ARE data live in world.yaml). */
 export interface GeneratorParams {
@@ -88,6 +89,8 @@ export interface GeneratorParams {
   culDeSacClearance: number;
   /** Seed jitter along the street, as a fraction of the separation. */
   seedJitter: number;
+  /** A block of a section smaller than this (m2) is merged into its neighbour (section/tiny.ts): the game's smallest block. */
+  minBlockArea: number;
 }
 
 export const DEFAULT_PARAMS: GeneratorParams = {
@@ -114,6 +117,7 @@ export const DEFAULT_PARAMS: GeneratorParams = {
   deadEndProbability: 0.15,
   culDeSacClearance: 3,
   seedJitter: 0.35,
+  minBlockArea: 100,
 };
 
 export interface StreetNetwork {
@@ -133,6 +137,8 @@ export interface StreetNetwork {
     linkedIslands: number;
     removedFloating: number;
     shortEdgesLeft: number;
+    /** Sliver blocks of sections merged into a neighbour (section/tiny.ts). */
+    mergedBlocks?: number;
   };
 }
 
@@ -202,8 +208,10 @@ export function generateStreets(spec: WorldSpec, slice: WorldSlice, options: Gen
     for (const piece of clipPolylineToRect(route.points, rect)) graph.addPolyline(piece, avenueProps(spec, route.id, route.kind, route.width));
   }
   // 2. Frame.
+  // A profile counts only when its district has a cell inside this rect: otherwise buildFrame would drop the grid
+  // borders that touch it (x = rect edge) although the section generator never builds there.
   const sectionProfiles = Object.values(options.profiles ?? {})
-    .filter((pr) => spec.districts.some((d) => d.id === pr.district))
+    .filter((pr) => spec.districts.some((d) => d.id === pr.district) && districtBox(spec, pr.district, rect) !== undefined)
     .sort((a, b) => a.id.localeCompare(b.id));
   const sectionDistricts = new Set(sectionProfiles.map((pr) => pr.district));
   const frame: FrameSegment[] = buildFrame(spec, rect, sectionDistricts);
@@ -228,7 +236,7 @@ export function generateStreets(spec: WorldSpec, slice: WorldSlice, options: Gen
       maxChord: sp.segment.p90,
     });
     if (!outline) continue;
-    sections.push(generateSection({ profile, graph, outline, hierarchy: spec.streetStyles.hierarchy, rng: root.fork(`section:${profile.id}`) }));
+    sections.push(generateSection({ profile, graph, outline, hierarchy: spec.streetStyles.hierarchy, ...(spec.streetProfiles.arterial ? { avenue: spec.streetProfiles.arterial } : {}), rng: root.fork(`section:${profile.id}`) }));
     mark(`section:${profile.id}`);
   }
   // A point of a section district belongs to it only inside the smooth outline (grid cells outside it are wild).
@@ -266,10 +274,22 @@ export function generateStreets(spec: WorldSpec, slice: WorldSlice, options: Gen
   mark('cleanup');
 
   // 5. Blocks.
-  const snap = graph.snapshot();
-  const blocks = buildBlocks(snap, { isInside: slice.isPlayableLand, districtOf });
+  let snap = graph.snapshot();
+  let blocks = buildBlocks(snap, { isInside: slice.isPlayableLand, districtOf });
+  // Slivers of a section merge into their neighbour (each round removes one street per sliver; the next round re-reads the faces).
+  let mergedBlocks = 0;
+  for (let round = 0; round < 8 && sections.length > 0; round++) {
+    const n = mergeSmallBlocks(graph, snap, blocks, params.minBlockArea, sectionDistricts);
+    if (n === 0) break;
+    mergedBlocks += n;
+    graph.repair();
+    graph.collapseShortEdges();
+    graph.pruneDangling(params.danglingMin);
+    snap = graph.snapshot();
+    blocks = buildBlocks(snap, { isInside: slice.isPlayableLand, districtOf });
+  }
   mark('faces');
-  return { seed, graph: snap, blocks, ...(sections.length > 0 ? { sections } : {}), stats: { connectors, prunedDangling, closedDeadEnds, linkedIslands, removedFloating, shortEdgesLeft } };
+  return { seed, graph: snap, blocks, ...(sections.length > 0 ? { sections } : {}), stats: { connectors, prunedDangling, closedDeadEnds, linkedIslands, removedFloating, shortEdgesLeft, mergedBlocks } };
 }
 
 // ------------------------------------------------------------------ dead ends and walk islands
@@ -500,6 +520,17 @@ export function linkWalkIslands(graph: PlanarGraph, ok: StreetPlacementCheck, pa
     }
     const anchored = new Set<number>();
     for (const e of edges) if (e.fixed) anchored.add(find(e.a));
+    // No fixed walkable street at all (a section whose only through route is the highway, which has no sidewalk): the largest
+    // walkable component is the network the islands are linked to (most edges, the lowest root on a tie), and a link may then
+    // cross that highway (an X junction: the only way a pedestrian gets across it). Act 1 has a fixed walkable avenue: unchanged.
+    const crossHighway = anchored.size === 0 && edges.length > 0;
+    if (crossHighway) {
+      const size = new Map<number, number>();
+      for (const e of edges) size.set(find(e.a), (size.get(find(e.a)) ?? 0) + 1);
+      let main = -1;
+      for (const [r, n] of [...size].sort((p, q) => p[0] - q[0])) if (main < 0 || n > (size.get(main) as number)) main = r;
+      anchored.add(main);
+    }
     // Street components over every street (the highway included): only islands hanging from an
     // avenue are linked; streets reaching no avenue at all are removeFloatingStreets' business.
     const sparent = new Map<number, number>();
@@ -556,7 +587,7 @@ export function linkWalkIslands(graph: PlanarGraph, ok: StreetPlacementCheck, pa
           if (Math.abs((u.x * (B.x - A.x) + u.y * (B.y - A.y)) / el) > cosMin) continue;
           const props = edgeProps(own);
           if (!ok(props, P, q)) continue;
-          if (firstHit(graph, P, q, (f) => f.fixed && f.a !== v && f.b !== v)) continue;
+          if (firstHit(graph, P, q, (f) => f.fixed && f.a !== v && f.b !== v && !(crossHighway && f.sidewalk === 0))) continue;
           best = { v, q, d, props };
         }
       }

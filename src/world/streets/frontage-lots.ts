@@ -475,7 +475,9 @@ export function frontageLots(input: FrontageLotsInput): FrontageLot[] {
 /** Storeys per building from a stable seed (block key + centroid to 0.1 m), as the engine does. */
 function finish(placed: readonly { lot: FrontageLot }[], cfg: FrontageLots, key: string): FrontageLot[] {
   return placed.map(({ lot }) => {
-    const levels = drawStoreys(`${key}:${lot.center.x.toFixed(1)}:${lot.center.y.toFixed(1)}`, cfg.twoStoreyShare);
+    const seed = `${key}:${lot.center.x.toFixed(1)}:${lot.center.y.toFixed(1)}`;
+    // A fill with a levels range (midrise: 1..5) draws uniformly in it from the same stable seed; without one, 1 or 2 storeys as the engine does.
+    const levels = cfg.levels ? cfg.levels[0] + Math.min(cfg.levels[1] - cfg.levels[0], Math.floor(stableUnit(seed) * (cfg.levels[1] - cfg.levels[0] + 1))) : drawStoreys(seed, cfg.twoStoreyShare);
     return { ...lot, levels, height: levels * cfg.levelHeight };
   });
 }

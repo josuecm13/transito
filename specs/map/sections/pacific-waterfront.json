@@ -1,0 +1,319 @@
+{
+  "id": "pacific-waterfront",
+  "district": "pacific-locks",
+  "provenance": {
+    "kind": "measured",
+    "reference_fragment": "santa-ana-import",
+    "engine_area_id": "df082f58-1e9c-416b-b110-beac5492e128",
+    "windows": [
+      "pc-bayfront"
+    ],
+    "measured": "2026-11-27",
+    "source": "OpenStreetMap contributors",
+    "note": "bayfront window of the Panama City import (coast-edge avenues and a park strip, 9% sea); buildings are sparse (165) and levels are tagged on 55%, so the fill is weak; numbers only, no geometry; window values are clipped to the 800 m window; network and block statistics are the windows' eligible unclipped blocks and deduplicated graph edges; with two windows every quantile is the n-weighted mean of the window quantiles (not a pooled quantile) and shares are weighted by length, nodes or area; orientation_families keeps the families of every window at >=8% of its street length, shares weighted by street length; range lists the window values; boundary.openings and the boundary road are not measured (copied from el-corredor); ports.width_m is world.yaml street_styles.hierarchy.<default_class>.width",
+    "fill_inputs": {
+      "buildings_n": 165,
+      "coverage": 0.167,
+      "footprint_area_m2": {
+        "p10": 88.0,
+        "p50": 340.0,
+        "p90": 1484.0
+      },
+      "levels": {
+        "p10": 1,
+        "p90": 5,
+        "n": 91,
+        "coverage_share": 0.55
+      },
+      "buildings_per_km2": 258.0
+    }
+  },
+  "boundary": {
+    "kind": "road",
+    "openings": {
+      "min": 0,
+      "max": 2
+    }
+  },
+  "ports": {
+    "default_class": "local",
+    "width_m": 7
+  },
+  "network": {
+    "orientation_families": [
+      {
+        "deg": 32.4,
+        "share": 0.577
+      },
+      {
+        "deg": 119.5,
+        "share": 0.359
+      }
+    ],
+    "segment_length_m": {
+      "p10": 10.2,
+      "p50": 51.9,
+      "p90": 114.8,
+      "n": 225
+    },
+    "junction_mix": {
+      "dead_end": 0.353,
+      "t": 0.434,
+      "x": 0.213,
+      "n": 173
+    },
+    "min_junction_angle_deg": {
+      "p10": 26.1,
+      "p50": 87.9,
+      "p90": 89.6,
+      "n": 111
+    },
+    "street_km_per_km2": 21.58,
+    "intersections_per_km2": 270.3,
+    "edge_irregularity_p90": 0.132,
+    "edge_irregularity_n": 197
+  },
+  "blocks": {
+    "area_m2": {
+      "p10": 620.0,
+      "p50": 8732.0,
+      "p90": 11291.0,
+      "n": 35
+    },
+    "elongation": {
+      "p10": 1.17,
+      "p50": 1.64,
+      "p90": 4.36,
+      "n": 35
+    },
+    "sides": {
+      "p10": 4.0,
+      "p50": 4.0,
+      "p90": 9.0,
+      "n": 35
+    },
+    "corner_angle_deg": {
+      "p10": 78.6,
+      "p50": 91.3,
+      "p90": 225.7,
+      "n": 197
+    },
+    "share_corners_within_15deg_of_90": 0.533
+  },
+  "range": {
+    "segment_length_p50_m": {
+      "min": 51.9,
+      "max": 51.9,
+      "fragments": [
+        "pc-bayfront"
+      ]
+    },
+    "junction_mix_dead_end": {
+      "min": 0.353,
+      "max": 0.353,
+      "fragments": [
+        "pc-bayfront"
+      ]
+    },
+    "junction_mix_t": {
+      "min": 0.434,
+      "max": 0.434,
+      "fragments": [
+        "pc-bayfront"
+      ]
+    },
+    "junction_mix_x": {
+      "min": 0.214,
+      "max": 0.214,
+      "fragments": [
+        "pc-bayfront"
+      ]
+    },
+    "street_km_per_km2": {
+      "min": 21.58,
+      "max": 21.58,
+      "fragments": [
+        "pc-bayfront"
+      ]
+    },
+    "intersections_per_km2": {
+      "min": 270.3,
+      "max": 270.3,
+      "fragments": [
+        "pc-bayfront"
+      ]
+    },
+    "block_elongation_p50": {
+      "min": 1.64,
+      "max": 1.64,
+      "fragments": [
+        "pc-bayfront"
+      ]
+    },
+    "block_sides_p50": {
+      "min": 4.0,
+      "max": 4.0,
+      "fragments": [
+        "pc-bayfront"
+      ]
+    }
+  },
+  "fill": {
+    "method": "parcels",
+    "lot": 39,
+    "footprint": [
+      9.4,
+      38.5
+    ],
+    "height": [
+      3,
+      15
+    ],
+    "setback": 3,
+    "fill": 0.44,
+    "angle": 0,
+    "note": "measured from the window buildings (see provenance.fill_inputs): footprint = side lengths sqrt(p10), sqrt(p90) of the footprint areas; height = levels p10..p90 x scale.storey; fill = coverage x lot^2 / (mean side)^2 capped at 1 (one building per lot cell model, generator calibration pending); setback and angle are not measured (setback 3 m from the corridor profile, angle 0)"
+  },
+  "parks": {
+    "provenance": "measured",
+    "source": "pc-bayfront",
+    "green_share": 0.1219,
+    "feature_area_m2": {
+      "p10": 85.0,
+      "p50": 470.0,
+      "p90": 3524.0,
+      "n": 65
+    },
+    "n": 65
+  },
+  "elevation": {
+    "provenance": "measured",
+    "source": "pc-bayfront",
+    "height_m": {
+      "p10": 4.0,
+      "p50": 9.4,
+      "p90": 19.6,
+      "n": 3871
+    },
+    "slope_percent": {
+      "p10": 0.0,
+      "p50": 4.5,
+      "p90": 14.4,
+      "n": 3732
+    },
+    "street_grade_percent": {
+      "p50": 2.9,
+      "p90": 8.1,
+      "n": 156
+    },
+    "n": 3871
+  },
+  "avenues": {
+    "provenance": "measured",
+    "source": "pc-bayfront",
+    "share_of_street_length": 0.258,
+    "spacing_m": {
+      "p10": 80.0,
+      "p50": 82.0,
+      "p90": 385.0,
+      "n": 148
+    },
+    "lanes_per_carriageway": {
+      "1": 0.029,
+      "2": 0.011,
+      "3": 0.639,
+      "4": 0.32
+    },
+    "carriageway_width_m": {
+      "min": 7.3,
+      "max": 14.6
+    },
+    "dual_carriageway_share": 0.551,
+    "n": 45,
+    "parallel_to_coast_share": 0.548
+  },
+  "towers": {
+    "provenance": "authored",
+    "note": "research notes 2026-11-27 + weak measured direction (n=8); tower row between the coast avenue and the first parallel avenue, tiers 215-285 m on the first row and 168-181 m on the second",
+    "share_of_buildings": 0.02,
+    "height_m": [
+      168,
+      285
+    ],
+    "footprint_m2": [
+      900,
+      3400
+    ],
+    "placement": {
+      "distance_to_avenue_m": [
+        22,
+        40
+      ],
+      "distance_to_coast_m": [
+        70,
+        135
+      ],
+      "min_spacing_m": 70,
+      "cluster": "coast-avenue-band",
+      "shore": "concave",
+      "pocket_depth_m": 150
+    },
+    "measured_direction": {
+      "source": "pc-whole-area-tall",
+      "n": 8,
+      "small_n_flag": true,
+      "distance_to_avenue_m": {
+        "p10": 27.0,
+        "p50": 34.0,
+        "p90": 193.0,
+        "n": 8,
+        "small_n_flag": true
+      },
+      "distance_to_coast_m": {
+        "p10": 77.0,
+        "p50": 197.0,
+        "p90": 511.0,
+        "n": 8,
+        "small_n_flag": true
+      },
+      "footprint_m2": {
+        "p10": 867.0,
+        "p50": 1891.0,
+        "p90": 3385.0,
+        "n": 8,
+        "small_n_flag": true
+      }
+    }
+  },
+  "roundabouts": {
+    "provenance": "authored",
+    "note": "research notes 2026-11-27 (roundabout/rotonda data not sourced) + geometry inference n=4 over the six Panama City windows (3.84 km2, about 1.0 per km2, island radius 9.8-19.1 m), flagged: the engine stores no junction tag; authored at avenue crossings",
+    "per_km2": 1.0,
+    "island_radius_m": [
+      10,
+      19
+    ],
+    "junction_classes": [
+      [
+        "avenue",
+        "collector"
+      ],
+      [
+        "collector",
+        "collector"
+      ]
+    ]
+  },
+  "bridges": {
+    "provenance": "authored",
+    "note": "research notes 2026-11-27 (Pacific canal bridges: steel arch main span 344 m, clearance 61 m; cable-stayed main span 420 m, clearance 80 m)",
+    "span_m": [
+      344,
+      420
+    ],
+    "clearance_m": [
+      61,
+      80
+    ]
+  }
+}

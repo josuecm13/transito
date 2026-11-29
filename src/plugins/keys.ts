@@ -5,6 +5,7 @@ import type { Screens } from '../ui/screens.ts';
 import type { LandCover } from '../world/cover.ts';
 import type { Vec2 } from '../world/vec.ts';
 import type { SectorHost } from '../ecs/sector-host.ts';
+import type { TimeOfDay } from '../sim/time-of-day.ts';
 
 /** Shared service keys. Neutral module: plugins import keys from here, never from each other. */
 export const WorldDataKey = createServiceKey<WorldData>('world-data');
@@ -63,3 +64,23 @@ export const DebugModeKey = createServiceKey<DebugMode>('debug-mode');
 
 /** Act 1 as sector #1 (doc 12, card 8): build, unload and reload its scene and physics content. Provided by world-view; world-physics joins it. */
 export const SectorHostKey = createServiceKey<SectorHost>('sector-host');
+
+/**
+ * A sector built outside Act 1 (street / city pipeline of src/world/sector-build.ts), loaded next to it so it can be seen and
+ * walked. `data` is its own WorldData; Act 1 stays WorldDataKey. Provided by world-data (empty when `?sector=none`).
+ */
+export interface SectorWorld {
+  id: string;
+  data: WorldData;
+}
+export const SectorWorldsKey = createServiceKey<readonly SectorWorld[]>('sector-worlds');
+
+/** Time of day (Amanecer, Mediodía, Hora dorada, Noche): persisted choice, T key, and the view's lighting. Provided by time-of-day. */
+export interface TimeOfDayControl {
+  readonly time: TimeOfDay;
+  /** Applies (with the 1.5 s blend) and persists. */
+  set(time: TimeOfDay): void;
+  /** `dir` steps through the four times (T key; the pause-menu row). */
+  cycle(dir?: 1 | -1): void;
+}
+export const TimeOfDayKey = createServiceKey<TimeOfDayControl>('time-of-day');

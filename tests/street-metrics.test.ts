@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { load } from 'js-yaml';
 import {
   computeStreetMetrics,
   mapDataToMetricsInput,
@@ -128,20 +129,8 @@ function toMapData(f: Fixture): MapDataLike {
   };
 }
 
-// SQL results from issue #7 Evidence (geodb, 2026-10-31).
+// Santa Ana: SQL results from issue #7 Evidence (geodb, 2026-10-31).
 const SQL: Record<string, StreetMetrics> = {
-  'la-carpio': {
-    blocks_measured: 53,
-    block_area_p10_m2: 2571.509771051863,
-    block_area_median_m2: 6053.310631058179,
-    block_area_p90_m2: 14728.78847741571,
-    dead_end_share: 0.3,
-    t_share: 0.6,
-    x_share: 0.1,
-    intersections_per_km2: 156.9039,
-    street_km_per_km2: 19.483874,
-    mean_segment_m: 93.466661,
-  },
   'santa-ana': {
     blocks_measured: 477,
     block_area_p10_m2: 485.04958288548517,
@@ -155,6 +144,13 @@ const SQL: Record<string, StreetMetrics> = {
     mean_segment_m: 67.433636,
   },
 };
+
+// Torrijos Carter has no SQL run: its fixture is map-data?mode=clip (clipped densities) and the
+// expected values are the ones frozen in specs/map/street-metrics.yaml, so fixture and spec cannot drift.
+const frozen = load(readFileSync(join(import.meta.dirname, '..', 'specs', 'map', 'street-metrics.yaml'), 'utf8')) as {
+  references: Record<string, { metrics: StreetMetrics }>;
+};
+SQL['torrijos-carter'] = frozen.references['Torrijos Carter']!.metrics;
 
 const SHARES = new Set<keyof StreetMetrics>(['dead_end_share', 't_share', 'x_share']);
 

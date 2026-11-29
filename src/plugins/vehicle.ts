@@ -1,4 +1,5 @@
-import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial } from 'three/webgpu';
+import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, SpotLight } from 'three/webgpu';
+import { tagNight } from '../engine/night-lights.ts';
 import type { RigidBody, Collider } from '@dimforge/rapier3d-compat';
 import type { GamePlugin } from '../ecs/plugin.ts';
 import type { Entity } from '../ecs/entity.ts';
@@ -54,8 +55,15 @@ function buildCarMesh(): { root: Group; frontWheels: Group[] } {
   for (const x of [-0.6, 0.6]) {
     const l = new Mesh(new BoxGeometry(0.35, 0.16, 0.06), lamp); // nose = -Z
     l.position.set(x, 0.62, -L / 2 - 0.02);
-    root.add(l);
+    root.add(tagNight(l, 'headlamp')); // burns brighter at night
   }
+  // The one real light of the night: a cone ahead of the nose, on only while night shows (engine/night-lights.ts).
+  const beam = new SpotLight(0xfff0c8, 0, 45, 0.55, 0.6, 2);
+  beam.name = 'headlight';
+  beam.position.set(0, 0.7, -L / 2);
+  beam.target.position.set(0, 0, -L / 2 - 12);
+  root.add(beam, beam.target);
+  tagNight(beam, 'headlight');
 
   const wheelGeo = new CylinderGeometry(0.34, 0.34, 0.26, 14);
   const frontWheels: Group[] = [];

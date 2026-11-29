@@ -96,8 +96,8 @@ test('street_styles: the three active-area districts parse with their style and 
 
   const corridor = ss.districts['tito-corridor']!;
   assert.equal(corridor.style, 'section');
-  assert.equal(corridor.reference[0]?.name, 'La Carpio');
-  assert.equal(corridor.reference[0]?.importAreaId, '6320bab5-c7e1-436d-a7bd-c542ee355cb7');
+  assert.equal(corridor.reference[0]?.name, 'Torrijos Carter');
+  assert.equal(corridor.reference[0]?.importAreaId, 'c60a736a-b36a-41d1-8588-c829f22bea21');
   assert.equal(corridor.realismExemptReason, undefined);
 
   const cde = ss.districts['costa-del-este']!;
@@ -188,7 +188,7 @@ test('procedural section parses with named stops, the corridor seeded along its 
   const spec = parseWorldSpec(yaml);
   const p = spec.procedural;
   assert.equal(p.cell, 20);
-  assert.deepEqual(p.roads.routes.find((r) => r.id === 'interamericana')?.stops, ['balboa', 'city', 'corridor-east', 'airport-terminal']);
+  assert.deepEqual(p.roads.routes.find((r) => r.id === 'interamericana')?.stops, ['balboa', 'city', 'act1-gate', 'corridor-east', 'airport-terminal']);
   assert.deepEqual(p.towns.items.find((t) => t.id === 'el-corredor')?.seedAlong, { route: 'interamericana', from: 'city', reach: 400 });
   // Two branches, no shared stop: one line or two is still the director's call (#12). `corridor-east` is a via point.
   assert.deepEqual(p.transit.lines.find((l) => l.id === 'linea-2')?.branches, [['balboa', 'casco', 'bay-east'], ['north', 'corridor-east', 'airport-terminal']]);

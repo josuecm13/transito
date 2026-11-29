@@ -1,7 +1,8 @@
 import type { GamePlugin } from '../ecs/plugin.ts';
 import type { MenuEntry, Screen } from '../ui/screens.ts';
 import { PAUSE_MENU_ID } from '../ui/screens.ts';
-import { CameraControlKey, ScreensKey } from './keys.ts';
+import { CameraControlKey, ScreensKey, TimeOfDayKey } from './keys.ts';
+import { TIME_LABEL } from '../sim/time-of-day.ts';
 import { SENSITIVITY_STEPS, nextCameraMode, type CameraMode } from '../sim/camera-settings.ts';
 
 const PANEL_CSS =
@@ -28,6 +29,7 @@ const CONTROLS: ReadonlyArray<readonly [string, string]> = [
   ['Freno de mano', 'Espacio'],
   ['Girar cámara (3D)', 'Mouse'],
   ['Cambiar cámara', 'V'],
+  ['Hora del día', 'T'],
   ['Mirar atrás (carro, 3D)', 'C'],
   ['Zoom del minimapa', 'M'],
   ['Mapa', 'Tab'],
@@ -40,7 +42,7 @@ const CONTROLS: ReadonlyArray<readonly [string, string]> = [
 
 export const pauseMenu: GamePlugin = {
   name: 'pause-menu',
-  dependsOn: ['screens', 'camera-settings'],
+  dependsOn: ['screens', 'camera-settings', 'time-of-day'],
   setup(ctx) {
     const screens = ctx.services.get(ScreensKey);
 
@@ -70,6 +72,7 @@ export const pauseMenu: GamePlugin = {
     screens.register(controls);
 
     const camera = ctx.services.get(CameraControlKey);
+    const timeControl = ctx.services.get(TimeOfDayKey);
     const MODE_LABEL: Record<CameraMode, string> = { topdown: 'Cenital', near: '3D cerca', far: '3D lejos' };
     const lastStep = SENSITIVITY_STEPS.length - 1;
     const settingRows: { label: string; value: () => string; change: (dir: 1 | -1) => void }[] = [
@@ -81,6 +84,11 @@ export const pauseMenu: GamePlugin = {
           for (let i = 0; i < (dir === 1 ? 1 : 2); i++) m = nextCameraMode(m);
           camera.update({ cameraMode: m });
         },
+      },
+      {
+        label: 'Hora del día',
+        value: () => TIME_LABEL[timeControl.time],
+        change: (dir) => timeControl.cycle(dir),
       },
       {
         label: 'Sensibilidad del mouse',

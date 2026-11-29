@@ -34,7 +34,7 @@ export interface LayerContext {
   props: (cls: string) => EdgeProps;
 }
 
-interface Hit {
+export interface Hit {
   /** Parameter along the line (m from the origin). */
   t: number;
   /** Ring segment index (ring[seg] -> ring[seg + 1]) and fraction along it. */
@@ -43,18 +43,18 @@ interface Hit {
   pt: Vec2;
 }
 
-const unit = (rad: number): Vec2 => ({ x: D.cos(rad), y: D.sin(rad) });
-const angleOf = (v: Vec2): number => D.atan2(v.y, v.x);
+export const unit = (rad: number): Vec2 => ({ x: D.cos(rad), y: D.sin(rad) });
+export const angleOf = (v: Vec2): number => D.atan2(v.y, v.x);
 const wrapPi = (a: number): number => ((a % Math.PI) + Math.PI) % Math.PI;
 /** Smallest difference between two undirected directions (radians, 0..pi/2). */
 const lineDiff = (a: number, b: number): number => {
   const d = Math.abs(wrapPi(a) - wrapPi(b));
   return Math.min(d, Math.PI - d);
 };
-const gauss = (u1: number, u2: number): number => Math.sqrt(-2 * D.log(Math.max(1e-12, u1))) * D.cos(2 * Math.PI * u2);
+export const gauss = (u1: number, u2: number): number => Math.sqrt(-2 * D.log(Math.max(1e-12, u1))) * D.cos(2 * Math.PI * u2);
 
 /** All crossings of the infinite line o + t d with the ring, ascending by t. */
-function lineHits(ring: readonly Vec2[], o: Vec2, d: Vec2): Hit[] {
+export function lineHits(ring: readonly Vec2[], o: Vec2, d: Vec2): Hit[] {
   const hits: Hit[] = [];
   const n = ring.length;
   for (let i = 0; i < n; i++) {
@@ -76,7 +76,7 @@ function lineHits(ring: readonly Vec2[], o: Vec2, d: Vec2): Hit[] {
  * The chord of the polygon along the line through o whose midpoint is nearest to o (inside chords only:
  * consecutive crossings whose midpoint lies in the ring). A concave face has several along one line.
  */
-function chordThrough(ring: readonly Vec2[], o: Vec2, d: Vec2): [Hit, Hit] | undefined {
+export function chordThrough(ring: readonly Vec2[], o: Vec2, d: Vec2): [Hit, Hit] | undefined {
   const hits = lineHits(ring, o, d);
   let best: { c: [Hit, Hit]; off: number } | undefined;
   for (let i = 0; i + 1 < hits.length; i++) {
@@ -98,7 +98,7 @@ const polyArea = (pts: readonly Vec2[]): number => {
 };
 
 /** Acute angle (radians, 0..pi/2) between direction d and ring segment `seg`. */
-function crossAngle(ring: readonly Vec2[], seg: number, d: Vec2): number {
+export function crossAngle(ring: readonly Vec2[], seg: number, d: Vec2): number {
   const a = ring[seg] as Vec2;
   const b = ring[(seg + 1) % ring.length] as Vec2;
   const l = Math.hypot(b.x - a.x, b.y - a.y);
@@ -177,7 +177,7 @@ const onRing = (ring: readonly Vec2[], p: Vec2, tol = 1.5): boolean => {
   return false;
 };
 
-interface FaceView {
+export interface FaceView {
   face: Face;
   ring: Vec2[];
   area: number;
@@ -185,7 +185,7 @@ interface FaceView {
   antennaEdges: Set<number>;
 }
 
-function sectionFaces(snap: GraphSnapshot, outline: readonly Vec2[]): FaceView[] {
+export function sectionFaces(snap: GraphSnapshot, outline: readonly Vec2[]): FaceView[] {
   const out: FaceView[] = [];
   for (const face of extractFaces(snap).bounded) {
     const ip = interiorPoint(face);
@@ -505,9 +505,9 @@ function share(c: JunctionCounts, k: keyof JunctionCounts): number {
  * Dead ends: spurs from the boundary of a face into it, until the dead-end share of the junction
  * nodes reaches the measured mix. Spur length is drawn from the measured segment-length band.
  */
-export function addDeadEnds(lc: LayerContext, rng: Rng): number {
+export function addDeadEnds(lc: LayerContext, rng: Rng, maxLength?: number): number {
   const p = lc.params;
-  const props = lc.props(p.boundaryClass);
+  const props = lc.props(p.streetClass);
   const gap = p.segment.p10 / 2;
   const minAngle = (p.minAngleP10 * Math.PI) / 180;
   const segSigma = D.log(p.segment.p90 / p.segment.p10) / (2 * normalQuantile(0.9));
@@ -586,6 +586,7 @@ export function addDeadEnds(lc: LayerContext, rng: Rng): number {
       const len = Math.min(Math.max(want, p.segment.p10), far.t - room);
       if (len < p.segment.p10) continue;
       const tip = { x: P.x + d.x * len, y: P.y + d.y * len };
+      if (maxLength !== undefined && streetLength(lc.graph, lc.outline) + len > maxLength) break;
       lc.graph.addPolyline([P, tip], props);
       added++;
       mix = junctionCounts(lc.graph, lc.outline);

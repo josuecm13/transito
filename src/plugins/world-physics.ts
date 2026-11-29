@@ -1,9 +1,12 @@
 import type { GameContext, GamePlugin } from '../ecs/plugin.ts';
-import { SectorHostKey, WorldDataKey } from './keys.ts';
+import { SectorHostKey, SectorWorldsKey, WorldDataKey } from './keys.ts';
 import { createSectorHost, type SectorHost } from '../ecs/sector-host.ts';
 import type { Scope } from '../ecs/scope.ts';
 import { specAngleToSceneYaw, specToScene } from '../world/coords.ts';
 import { GROUND_GROUPS } from '../engine/physics.ts';
+import type { WorldData } from '../world/world-data.ts';
+import type { Rect } from '../world/geometry.ts';
+import { insideAny, openRects, type SectorCut } from '../world/rect-cut.ts';
 
 const WALL_THICKNESS = 0.5;
 const WALL_HEIGHT = 3;
@@ -25,12 +28,31 @@ export const worldPhysics: GamePlugin = {
       ctx.services.provide(SectorHostKey, host);
       ctx.own(() => host.unload());
     }
-    host.add({ name: 'world-physics:body', build: (own) => buildBody(ctx, own) });
+    host.add({
+      name: 'world-physics:body',
+      build: (own) => {
+        // Act 1's boundary walls inside a loaded sector's rect are left to that sector: the player walks out of Act 1 into it.
+        const sectors = ctx.services.has(SectorWorldsKey) ? ctx.services.get(SectorWorldsKey) : [];
+        buildBody(ctx, own, undefined, { open: openRects(ctx.services.get(WorldDataKey), sectors, -1) });
+      },
+    });
   },
 };
 
-function buildBody(ctx: GameContext, own: Scope['own']): void {
-  const { slice, buildings, terrain } = ctx.services.get(WorldDataKey);
+/**
+ * One fixed body with the ground heightfield, building cuboids and wall boxes of `data` (default: Act 1). With `sector`
+ * (a second WorldData next to Act 1) the heightfield skips Act 1's baked rect, buildings and wall pieces inside Act 1's
+ * rects are left to Act 1: the two bodies never stack colliders over the same ground. Returns the collider count.
+ *
+ * Boundary walls (rect edges, coast) are dropped where they lie inside another loaded world's slice rect (`open`, default for a
+ * sector: the rects of its owners, `cut.routes`): that world builds its own bounds, so the walls that stay are the outer boundary
+ * of the union and nothing blocks the walk from one world into the next.
+ */
+export function buildBody(ctx: GameContext, own: Scope['own'], data: WorldData = ctx.services.get(WorldDataKey), sector?: { cut?: SectorCut; open?: readonly Rect[] }): number {
+  const { slice, terrain } = data;
+  const cut = sector?.cut;
+  const open = sector?.open ?? cut?.routes ?? [];
+  const buildings = cut ? data.buildings.filter((b) => !insideAny(cut.content, b.center)) : data.buildings;
   const { rapier: R, world } = ctx.physics;
   const body = world.createRigidBody(R.RigidBodyDesc.fixed());
   // Removing the fixed body also removes every collider attached to it.
@@ -38,14 +60,17 @@ function buildBody(ctx: GameContext, own: Scope['own']): void {
   let count = 0;
 
   // Ground: a heightfield over the baked terrain (active rect + skirt).
-  const hf = terrain.heightfield();
-  world.createCollider(
-    R.ColliderDesc.heightfield(hf.nrows, hf.ncols, hf.heights, hf.scale)
-      .setTranslation(hf.center.x, 0, hf.center.z)
-      .setCollisionGroups(GROUND_GROUPS),
-    body,
-  );
-  count++;
+  const fields = cut ? terrain.heightfieldPieces(cut.ground) : [terrain.heightfield()];
+  for (const hf of fields) {
+    world.createCollider(
+      R.ColliderDesc.heightfield(hf.nrows, hf.ncols, hf.heights, hf.scale)
+        .setTranslation(hf.center.x, 0, hf.center.z)
+        .setCollisionGroups(GROUND_GROUPS),
+      body,
+    );
+    count++;
+  }
+  const hf = fields[0] ?? { ncols: 0, nrows: 0 };
 
   for (const b of buildings) {
     const c = specToScene(b.center, terrain.footprintBase(b) + b.height / 2);
@@ -69,6 +94,7 @@ function buildBody(ctx: GameContext, own: Scope['own']): void {
       const p0 = { x: a.x + ((b.x - a.x) * k) / pieces, y: a.y + ((b.y - a.y) * k) / pieces };
       const p1 = { x: a.x + ((b.x - a.x) * (k + 1)) / pieces, y: a.y + ((b.y - a.y) * (k + 1)) / pieces };
       const pm = { x: (p0.x + p1.x) / 2, y: (p0.y + p1.y) / 2 };
+      if (insideAny(open, pm)) continue; // inside another world's rect: it builds its own bounds there (and no wall across the seam)
       const hs = [terrain.heightAt(p0.x, p0.y), terrain.heightAt(pm.x, pm.y), terrain.heightAt(p1.x, p1.y)];
       const bottom = Math.min(...hs) - WALL_SINK;
       const top = Math.max(...hs) + WALL_HEIGHT;
@@ -83,5 +109,6 @@ function buildBody(ctx: GameContext, own: Scope['own']): void {
     }
   }
 
-  console.log(`[world-physics] colliders=${count} (buildings=${buildings.length}, wall segments=${slice.walls.length}, heightfield=${hf.ncols}x${hf.nrows} cells of ${terrain.grid.cell} m)`);
+  console.log(`[world-physics] colliders=${count} (buildings=${buildings.length}, wall segments=${slice.walls.length}, heightfield=${fields.length} piece(s), first ${hf.ncols}x${hf.nrows} cells of ${terrain.grid.cell} m)`);
+  return count;
 }

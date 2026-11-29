@@ -1,0 +1,364 @@
+{
+ "id": "ciudad-avenues",
+ "district": "city-core",
+ "provenance": {
+  "kind": "measured",
+  "reference_fragment": "santa-ana-import",
+  "engine_area_id": "df082f58-1e9c-416b-b110-beac5492e128",
+  "windows": [
+   "pc-avenue-corridor",
+   "pc-north-residential"
+  ],
+  "measured": "2026-11-27",
+  "source": "OpenStreetMap contributors",
+  "note": "avenue-corridor and north-residential windows of the Panama City import; north-residential levels are tagged on 45% of its buildings, so the levels part of the fill is weak there; ports class collector because avenues are 30-44% of street length; numbers only, no geometry; window values are clipped to the 800 m window; network and block statistics are the windows' eligible unclipped blocks and deduplicated graph edges; with two windows every quantile is the n-weighted mean of the window quantiles (not a pooled quantile) and shares are weighted by length, nodes or area; orientation_families keeps the families of every window at >=8% of its street length, shares weighted by street length; range lists the window values; boundary.openings and the boundary road are not measured (copied from el-corredor); ports.width_m is world.yaml street_styles.hierarchy.<default_class>.width",
+  "fill_inputs": {
+   "buildings_n": 840,
+   "coverage": 0.364,
+   "footprint_area_m2": {
+    "p10": 84.0,
+    "p50": 363.0,
+    "p90": 1095.0
+   },
+   "levels": {
+    "p10": 1,
+    "p90": 5,
+    "n": 547,
+    "coverage_share": 0.65
+   },
+   "buildings_per_km2": 656.0
+  }
+ },
+ "boundary": {
+  "kind": "road",
+  "openings": {
+   "min": 0,
+   "max": 2
+  }
+ },
+ "ports": {
+  "default_class": "collector",
+  "width_m": 10
+ },
+ "network": {
+  "orientation_families": [
+   {
+    "deg": 125.9,
+    "share": 0.162
+   },
+   {
+    "deg": 36.2,
+    "share": 0.159
+   },
+   {
+    "deg": 149.9,
+    "share": 0.136
+   },
+   {
+    "deg": 60.7,
+    "share": 0.136
+   },
+   {
+    "deg": 115.0,
+    "share": 0.118
+   },
+   {
+    "deg": 4.8,
+    "share": 0.09
+   },
+   {
+    "deg": 31.6,
+    "share": 0.087
+   }
+  ],
+  "segment_length_m": {
+   "p10": 12.0,
+   "p50": 42.3,
+   "p90": 108.5,
+   "n": 762
+  },
+  "junction_mix": {
+   "dead_end": 0.365,
+   "t": 0.517,
+   "x": 0.118,
+   "n": 586
+  },
+  "min_junction_angle_deg": {
+   "p10": 29.6,
+   "p50": 80.4,
+   "p90": 89.7,
+   "n": 370
+  },
+  "street_km_per_km2": 31.38,
+  "intersections_per_km2": 457.8,
+  "edge_irregularity_p90": 0.084,
+  "edge_irregularity_n": 587
+ },
+ "blocks": {
+  "area_m2": {
+   "p10": 552.0,
+   "p50": 4009.0,
+   "p90": 12475.0,
+   "n": 114
+  },
+  "elongation": {
+   "p10": 1.12,
+   "p50": 1.9,
+   "p90": 3.66,
+   "n": 114
+  },
+  "sides": {
+   "p10": 4.0,
+   "p50": 4.6,
+   "p90": 6.7,
+   "n": 114
+  },
+  "corner_angle_deg": {
+   "p10": 58.5,
+   "p50": 95.4,
+   "p90": 185.2,
+   "n": 590
+  },
+  "share_corners_within_15deg_of_90": 0.473
+ },
+ "range": {
+  "segment_length_p50_m": {
+   "min": 39.9,
+   "max": 45.9,
+   "fragments": [
+    "pc-avenue-corridor",
+    "pc-north-residential"
+   ]
+  },
+  "junction_mix_dead_end": {
+   "min": 0.359,
+   "max": 0.374,
+   "fragments": [
+    "pc-avenue-corridor",
+    "pc-north-residential"
+   ]
+  },
+  "junction_mix_t": {
+   "min": 0.469,
+   "max": 0.551,
+   "fragments": [
+    "pc-avenue-corridor",
+    "pc-north-residential"
+   ]
+  },
+  "junction_mix_x": {
+   "min": 0.09,
+   "max": 0.156,
+   "fragments": [
+    "pc-avenue-corridor",
+    "pc-north-residential"
+   ]
+  },
+  "street_km_per_km2": {
+   "min": 25.92,
+   "max": 36.83,
+   "fragments": [
+    "pc-avenue-corridor",
+    "pc-north-residential"
+   ]
+  },
+  "intersections_per_km2": {
+   "min": 379.7,
+   "max": 535.9,
+   "fragments": [
+    "pc-avenue-corridor",
+    "pc-north-residential"
+   ]
+  },
+  "block_elongation_p50": {
+   "min": 1.63,
+   "max": 2.11,
+   "fragments": [
+    "pc-avenue-corridor",
+    "pc-north-residential"
+   ]
+  },
+  "block_sides_p50": {
+   "min": 4.0,
+   "max": 5.0,
+   "fragments": [
+    "pc-avenue-corridor",
+    "pc-north-residential"
+   ]
+  }
+ },
+ "fill": {
+  "provisional": true,
+  "method": "frontage-lots",
+  "lot": 34,
+  "footprint": [
+   9.2,
+   33.1
+  ],
+  "height": [
+   3,
+   15
+  ],
+  "setback": 3,
+  "fill": 1,
+  "angle": 0,
+  "note": "rows along the frontage, PROVISIONAL: the measured window gives footprint areas (p10 84, p50 363, p90 1095 m2), coverage 0.364 and levels, but no per-block frontage fingerprint (lot width / depth / side gap / front setback); frontage_lots below is derived from those areas (width median 20 m and depth 28 m (the p50 footprint area 363 m2 is 19 x 19 m; deeper rows so the generated coverage of the section nears the measured 0.36 and block cores are not left empty), side gap 0 and setback 3 m copied from the corridor profile, coverage = block share needed for the measured 0.364 of the section) and must be replaced by a measured fingerprint of an avenue window (map-from-reality). levels [1, 5] = the measured levels p10..p90 (fill_inputs.levels), drawn uniformly (the measured p50 is 3).",
+  "frontage_lots": {
+   "width": {
+    "median": 20.0,
+    "iqr": 12.0
+   },
+   "depth": {
+    "median": 28.0,
+    "iqr": 10.0
+   },
+   "front_setback": {
+    "median": 3.0,
+    "iqr": 1.0
+   },
+   "side_gap": {
+    "median": 0.0,
+    "iqr": 0.0
+   },
+   "coverage": 0.85,
+   "two_storey_share": 0.3,
+   "jitter": {
+    "rotation": 0,
+    "offset": 0
+   },
+   "levels": [
+    1,
+    5
+   ]
+  }
+ },
+ "parks": {
+  "provenance": "measured",
+  "source": "pc-avenue-corridor + pc-north-residential",
+  "green_share": 0.0211,
+  "feature_area_m2": {
+   "p10": 91.0,
+   "p50": 671.0,
+   "p90": 2479.0,
+   "n": 30
+  },
+  "n": 30
+ },
+ "elevation": {
+  "provenance": "measured",
+  "source": "pc-avenue-corridor + pc-north-residential",
+  "height_m": {
+   "p10": 8.2,
+   "p50": 14.0,
+   "p90": 23.1,
+   "n": 8400
+  },
+  "slope_percent": {
+   "p10": 2.2,
+   "p50": 6.4,
+   "p90": 13.6,
+   "n": 8400
+  },
+  "street_grade_percent": {
+   "p50": 2.3,
+   "p90": 6.6,
+   "n": 560
+  },
+  "n": 8400,
+  "steep_zone": {
+   "source": "pc-hillside",
+   "n": 4200,
+   "note": "Ancon Hill side window; block statistics of this window are not used (13 eligible blocks)",
+   "height_m": {
+    "p10": 8.7,
+    "p50": 33.5,
+    "p90": 123.0,
+    "n": 4200
+   },
+   "slope_percent": {
+    "p10": 4.0,
+    "p50": 18.9,
+    "p90": 56.3,
+    "n": 4200
+   },
+   "street_grade_percent": {
+    "p50": 3.4,
+    "p90": 10.2,
+    "n": 119
+   }
+  }
+ },
+ "avenues": {
+  "provenance": "measured",
+  "source": "pc-avenue-corridor + pc-north-residential",
+  "share_of_street_length": 0.382,
+  "spacing_m": {
+   "p10": 80.0,
+   "p50": 89.0,
+   "p90": 207.0,
+   "n": 904
+  },
+  "lanes_per_carriageway": {
+   "1": 0.105,
+   "2": 0.644,
+   "3": 0.177,
+   "4": 0.074
+  },
+  "carriageway_width_m": {
+   "min": 6.5,
+   "max": 10.95
+  },
+  "dual_carriageway_share": 0.451,
+  "n": 258
+ },
+ "towers": {
+  "provenance": "authored",
+  "note": "research notes 2026-11-27 + weak measured direction (n=8): the banking-district towers of the Panama City bayfront stand 150-300 m (40-70 storeys) on 900-3400 m2 footprints in a row between the coast avenue and the first parallel avenue (direction measured on pc-whole-area-tall, n=8, see pacific-waterfront.json); this map compresses horizontal distance about 1:3 in the city core, so the row is set closer to the water and the footprints are smaller, the heights keep to the lower half of the real range and stay about 8-16 times the 3-15 m fabric around them; shore concave = the towers follow the bay only (the coast stretch that curves inland between the two headlands), not the straight shore of the peninsula or of the point",
+  "share_of_buildings": 0.02,
+  "height_m": [
+   120,
+   240
+  ],
+  "footprint_m2": [
+   700,
+   1800
+  ],
+  "placement": {
+   "distance_to_avenue_m": [
+    4,
+    12
+   ],
+   "distance_to_coast_m": [
+    12,
+    60
+   ],
+   "min_spacing_m": 56,
+   "cluster": "coast-avenue-band",
+   "shore": "concave",
+   "pocket_depth_m": 150,
+   "aspect": [
+    1,
+    2.2
+   ]
+  }
+ },
+ "roundabouts": {
+  "provenance": "authored",
+  "note": "research notes 2026-11-27 (roundabout/rotonda data not sourced) + geometry inference n=4 over the six Panama City windows (3.84 km2, about 1.0 per km2, island radius 9.8-19.1 m), flagged: the engine stores no junction tag; authored at avenue crossings",
+  "per_km2": 1.0,
+  "island_radius_m": [
+   10,
+   19
+  ],
+  "junction_classes": [
+   [
+    "avenue",
+    "collector"
+   ],
+   [
+    "collector",
+    "collector"
+   ]
+  ]
+ }
+}

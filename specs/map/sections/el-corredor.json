@@ -181,5 +181,31 @@
         "tocumen"
       ]
     }
+  },
+  "fill": {
+    "provisional": true,
+    "note": "fingerprint pending a measured Panama sample, see run file 2026-11-27-full-map-profiles",
+    "method": "frontage-lots",
+    "lot": 22,
+    "footprint": [
+      8,
+      16
+    ],
+    "height": [
+      4,
+      10
+    ],
+    "setback": 4,
+    "fill": 0.75,
+    "angle": 12,
+    "frontage_lots": {
+      "width": { "median": 9.0, "iqr": 4.5 },
+      "depth": { "median": 12.2, "iqr": 5.5 },
+      "front_setback": { "median": 1.1, "iqr": 2.2 },
+      "side_gap": { "median": 0.0, "iqr": 0.0 },
+      "coverage": 0.98,
+      "two_storey_share": 0.3,
+      "jitter": { "rotation": 8, "offset": 1 }
+    }
   }
 }

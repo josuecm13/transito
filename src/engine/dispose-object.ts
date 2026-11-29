@@ -15,9 +15,12 @@ export interface SceneLike {
 const isTexture = (v: unknown): v is Disposer =>
   typeof v === 'object' && v !== null && (v as { isTexture?: boolean }).isTexture === true;
 
+/** Shared resources (one texture set / material set for every sector, engine/surfaces.ts) carry `userData.shared`; their owner disposes them. */
+const isShared = (v: unknown): boolean => (v as { userData?: { shared?: boolean } }).userData?.shared === true;
+
 function disposeMaterial(m: unknown): void {
-  if (typeof m !== 'object' || m === null) return;
-  for (const v of Object.values(m)) if (isTexture(v)) v.dispose();
+  if (typeof m !== 'object' || m === null || isShared(m)) return;
+  for (const v of Object.values(m)) if (isTexture(v) && !isShared(v)) v.dispose();
   (m as Disposer).dispose();
 }
 

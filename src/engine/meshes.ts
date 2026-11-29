@@ -27,6 +27,9 @@ import type { Vec2 } from '../world/vec.ts';
 import type { Building } from '../world/blockout.ts';
 import type { TriSoup } from '../world/street-surface.ts';
 import { specAngleToSceneYaw, specToScene } from '../world/coords.ts';
+import { applyMetricUvs, surfaces } from './surfaces.ts';
+import { metricUvs, wallCoords } from '../world/metric-uv.ts';
+import { paneLayout, paneUv } from '../sim/window-glow.ts';
 
 export const PALETTE = {
   land: 0x6b7a66,
@@ -233,7 +236,9 @@ export function groundMesh(layers: readonly GroundLayer[], name = 'ground', surf
   geo.setAttribute('color', new Float32BufferAttribute(col, 3));
   geo.setIndex(new (idx instanceof Uint32Array ? Uint32BufferAttribute : Uint16BufferAttribute)(idx, 1));
   geo.computeBoundingSphere();
-  const material = new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+  const look = surfaces();
+  if (look) applyMetricUvs(geo, { facade: look.repeats.facade, tile: look.repeats.asphalt }, true);
+  const material = look ? look.materials.ground : new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
   const mesh = asGround(new Mesh(geo, material), GROUND_ORDER.city);
   mesh.name = name;
   return mesh;
@@ -272,7 +277,10 @@ export function farGroundMesh(soup: TriSoup, surface: GroundSurface, colorAt: (x
   geo.setAttribute('color', new Float32BufferAttribute(col, 3));
   geo.setIndex(new Uint32BufferAttribute(Uint32Array.from(soup.indices), 1));
   geo.computeBoundingSphere();
-  const mesh = asGround(new Mesh(geo, new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 })), GROUND_ORDER.far);
+  const look = surfaces();
+  if (look) applyMetricUvs(geo, { facade: look.repeats.facade, tile: look.repeats.grass }, true);
+  const material = look ? look.materials.far : new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+  const mesh = asGround(new Mesh(geo, material), GROUND_ORDER.far);
   mesh.name = name;
   return mesh;
 }
@@ -310,7 +318,20 @@ export function surfaceMesh(soup: HeightSoup, color: number, kind: 'water' | 'ap
   geo.setAttribute('normal', new Float32BufferAttribute(nor, 3));
   geo.setIndex(new Uint32BufferAttribute(Uint32Array.from(soup.indices), 1));
   geo.computeBoundingSphere();
-  const mesh = asGround(new Mesh(geo, new MeshStandardMaterial({ color, roughness: kind === 'water' ? 0.35 : 1, metalness: 0 })), GROUND_ORDER[kind]);
+  const look = kind === 'water' ? surfaces() : undefined;
+  let material: MeshStandardMaterial;
+  if (look) {
+    // The shared water material multiplies the map by vertex colour, so this mesh needs one.
+    const c = new Color(color);
+    const col = new Float32Array(n * 3);
+    for (let v = 0; v < n; v++) { col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b; }
+    geo.setAttribute('color', new Float32BufferAttribute(col, 3));
+    applyMetricUvs(geo, { facade: look.repeats.facade, tile: look.repeats.water }, true);
+    material = look.materials.water;
+  } else {
+    material = new MeshStandardMaterial({ color, roughness: kind === 'water' ? 0.35 : 1, metalness: 0 });
+  }
+  const mesh = asGround(new Mesh(geo, material), GROUND_ORDER[kind]);
   mesh.name = name;
   return mesh;
 }
@@ -364,11 +385,110 @@ export function ribbonSoup(positions: readonly Vec2[], indices: readonly number[
 }
 
 /**
- * One InstancedMesh for every building. Unit box with its pivot at the bottom.
+ * Every building as one mesh: a merged textured mesh (texturedBuildingsMesh), or with `?textures=off` one InstancedMesh. Unit box with its pivot at the bottom.
  * `baseColor` picks each building's tone (default PALETTE.building); a deterministic ±25% shade
  * derived from its height is applied on top. `baseY` gives each building's base height (default 0).
  */
-export function buildingsMesh<B extends Building>(buildings: B[], baseColor?: (b: B) => number, baseY?: (b: B) => number): InstancedMesh {
+export function buildingsMesh<B extends Building>(buildings: B[], baseColor?: (b: B) => number, baseY?: (b: B) => number): Mesh | InstancedMesh {
+  return surfaces() ? texturedBuildingsMesh(buildings, baseColor, baseY) : flatBuildingsMesh(buildings, baseColor, baseY);
+}
+
+/**
+ * Textured buildings: every building merged into ONE geometry (world-space positions, metric UVs, vertex colour) with two
+ * material groups, the shared facade (4 walls) and roof (top face) materials: 2 draw calls for the whole city. A unit box
+ * scaled per instance cannot carry metric UVs, hence the merge. The bottom face is not emitted (never seen).
+ * Same placement, base height and per-height shade as the flat InstancedMesh path.
+ */
+export function texturedBuildingsMesh<B extends Building>(buildings: B[], baseColor?: (b: B) => number, baseY?: (b: B) => number): Mesh {
+  const look = surfaces();
+  if (!look) throw new Error('texturedBuildingsMesh: textures are off');
+  const tpl = new BoxGeometry(1, 1, 1);
+  tpl.translate(0, 0.5, 0);
+  const tp = tpl.getAttribute('position');
+  const tn = tpl.getAttribute('normal');
+  const WALL_FACES = [0, 1, 4, 5]; // +x, -x, +z, -z
+  const ROOF_FACE = 2; // +y (face 3, -y, is skipped)
+  const nWall = buildings.length * WALL_FACES.length * 4;
+  const nRoof = buildings.length * 4;
+  const total = nWall + nRoof;
+  const pos = new Float32Array(total * 3);
+  const nor = new Float32Array(total * 3);
+  const col = new Float32Array(total * 3);
+  const uv = new Float32Array(total * 2);
+  const uv1 = new Float32Array(total * 2); // lit-pane atlas coordinates (channel 1); roofs keep 0, their material has no emissive map
+  const storey = look.repeats.facade.v / 2;
+  const idx = new Uint32Array(buildings.length * (WALL_FACES.length + 1) * 6);
+  const q = new Quaternion();
+  const up = new Vector3(0, 1, 0);
+  const p = new Vector3();
+  const nv = new Vector3();
+  const color = new Color();
+  const base = new Color(PALETTE.building);
+  const repeats = { facade: look.repeats.facade, tile: look.repeats.roof };
+  let wv = 0; // next wall vertex
+  let rv = nWall; // next roof vertex
+  let wi = 0;
+  let ri = buildings.length * WALL_FACES.length * 6; // roof indices come after every wall index
+  const nWallIdx = ri;
+  buildings.forEach((b) => {
+    if (baseColor) base.setHex(baseColor(b));
+    const c = specToScene(b.center);
+    const y0 = baseY ? baseY(b) : 0;
+    q.setFromAxisAngle(up, specAngleToSceneYaw(b.angle));
+    const frac = (b.height * 3.7) % 1;
+    color.copy(base).multiplyScalar(0.75 + 0.5 * frac);
+    const panes = paneLayout(b.center.x, b.center.y, b.height / storey);
+    const faces = [...WALL_FACES, ROOF_FACE];
+    for (const f of faces) {
+      const first = f === ROOF_FACE ? rv : wv;
+      for (let k = 0; k < 4; k++) {
+        const src = f * 4 + k;
+        p.set((tp.getX(src)) * b.width, tp.getY(src) * b.height, tp.getZ(src) * b.depth).applyQuaternion(q);
+        nv.set(tn.getX(src), tn.getY(src), tn.getZ(src)).applyQuaternion(q);
+        const o = (first + k) * 3;
+        // UVs from the building's local height (y above its base) so floor lines meet the base; then lift to the terrain.
+        const u = metricUvs([c.x + p.x, p.y, c.z + p.z], [nv.x, nv.y, nv.z], repeats);
+        uv[(first + k) * 2] = u[0] as number;
+        uv[(first + k) * 2 + 1] = u[1] as number;
+        if (f !== ROOF_FACE) {
+          const w = wallCoords(c.x + p.x, p.y, c.z + p.z, nv.x, nv.y, nv.z);
+          const a = w ? paneUv(panes, w.u, p.y, storey) : { u: 0, v: 0 };
+          uv1[(first + k) * 2] = a.u;
+          uv1[(first + k) * 2 + 1] = a.v;
+        }
+        pos[o] = c.x + p.x;
+        pos[o + 1] = y0 + p.y;
+        pos[o + 2] = c.z + p.z;
+        nor[o] = nv.x; nor[o + 1] = nv.y; nor[o + 2] = nv.z;
+        col[o] = color.r; col[o + 1] = color.g; col[o + 2] = color.b;
+      }
+      const ti = tpl.getIndex();
+      for (let k = 0; k < 6; k++) {
+        const local = (ti ? (ti.getX(f * 6 + k) as number) : f * 6 + k) - f * 4;
+        if (f === ROOF_FACE) idx[ri++] = first + local;
+        else idx[wi++] = first + local;
+      }
+      if (f === ROOF_FACE) rv += 4;
+      else wv += 4;
+    }
+  });
+  tpl.dispose();
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new Float32BufferAttribute(nor, 3));
+  geo.setAttribute('color', new Float32BufferAttribute(col, 3));
+  geo.setAttribute('uv', new Float32BufferAttribute(uv, 2));
+  geo.setAttribute('uv1', new Float32BufferAttribute(uv1, 2));
+  geo.setIndex(new Uint32BufferAttribute(idx, 1));
+  geo.addGroup(0, nWallIdx, 0);
+  geo.addGroup(nWallIdx, idx.length - nWallIdx, 1);
+  geo.computeBoundingSphere();
+  const mesh = new Mesh(geo, [look.materials.facade, look.materials.roof]);
+  mesh.name = 'buildings';
+  return mesh;
+}
+
+function flatBuildingsMesh<B extends Building>(buildings: B[], baseColor?: (b: B) => number, baseY?: (b: B) => number): InstancedMesh {
   const geo = new BoxGeometry(1, 1, 1);
   geo.translate(0, 0.5, 0);
   const mesh = new InstancedMesh(geo, mat(0xffffff), buildings.length);

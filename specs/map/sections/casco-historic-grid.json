@@ -1,0 +1,211 @@
+{
+  "id": "casco-historic-grid",
+  "district": "city-core",
+  "provenance": {
+    "kind": "measured",
+    "reference_fragment": "casco-viejo",
+    "engine_area_id": "a0207c90-c866-4b16-8ee5-71f77af71e97",
+    "windows": [
+      "pc-casco"
+    ],
+    "measured": "2026-11-27",
+    "source": "OpenStreetMap contributors",
+    "note": "casco window (own fragment casco-viejo); NOT bound to a district in world.yaml section_profiles: it is a sub-area of city-core, which ciudad-avenues owns; load it directly. The window has no avenue-class road, so there is no avenues block; numbers only, no geometry; window values are clipped to the 800 m window; network and block statistics are the windows' eligible unclipped blocks and deduplicated graph edges; with two windows every quantile is the n-weighted mean of the window quantiles (not a pooled quantile) and shares are weighted by length, nodes or area; orientation_families keeps the families of every window at >=8% of its street length, shares weighted by street length; range lists the window values; boundary.openings and the boundary road are not measured (copied from el-corredor); ports.width_m is world.yaml street_styles.hierarchy.<default_class>.width",
+    "fill_inputs": {
+      "buildings_n": 374,
+      "coverage": 0.215,
+      "footprint_area_m2": {
+        "p10": 113.0,
+        "p50": 257.0,
+        "p90": 643.0
+      },
+      "levels": {
+        "p10": 2,
+        "p90": 3,
+        "n": 337,
+        "coverage_share": 0.9
+      },
+      "buildings_per_km2": 584.0
+    }
+  },
+  "boundary": {
+    "kind": "road",
+    "openings": {
+      "min": 0,
+      "max": 2
+    }
+  },
+  "ports": {
+    "default_class": "local",
+    "width_m": 7
+  },
+  "network": {
+    "orientation_families": [
+      {
+        "deg": 4.2,
+        "share": 0.438
+      },
+      {
+        "deg": 94.4,
+        "share": 0.388
+      }
+    ],
+    "segment_length_m": {
+      "p10": 10.8,
+      "p50": 41.0,
+      "p90": 86.3,
+      "n": 168
+    },
+    "junction_mix": {
+      "dead_end": 0.265,
+      "t": 0.59,
+      "x": 0.145,
+      "n": 117
+    },
+    "min_junction_angle_deg": {
+      "p10": 66.7,
+      "p50": 88.5,
+      "p90": 91.0,
+      "n": 84
+    },
+    "street_km_per_km2": 12.05,
+    "intersections_per_km2": 182.8,
+    "edge_irregularity_p90": 0.074,
+    "edge_irregularity_n": 150
+  },
+  "blocks": {
+    "area_m2": {
+      "p10": 1278.0,
+      "p50": 4096.0,
+      "p90": 7171.0,
+      "n": 35
+    },
+    "elongation": {
+      "p10": 1.06,
+      "p50": 1.42,
+      "p90": 2.98,
+      "n": 35
+    },
+    "sides": {
+      "p10": 4.0,
+      "p50": 4.0,
+      "p90": 5.0,
+      "n": 35
+    },
+    "corner_angle_deg": {
+      "p10": 84.8,
+      "p50": 90.2,
+      "p90": 115.1,
+      "n": 150
+    },
+    "share_corners_within_15deg_of_90": 0.82
+  },
+  "range": {
+    "segment_length_p50_m": {
+      "min": 41.0,
+      "max": 41.0,
+      "fragments": [
+        "pc-casco"
+      ]
+    },
+    "junction_mix_dead_end": {
+      "min": 0.265,
+      "max": 0.265,
+      "fragments": [
+        "pc-casco"
+      ]
+    },
+    "junction_mix_t": {
+      "min": 0.59,
+      "max": 0.59,
+      "fragments": [
+        "pc-casco"
+      ]
+    },
+    "junction_mix_x": {
+      "min": 0.145,
+      "max": 0.145,
+      "fragments": [
+        "pc-casco"
+      ]
+    },
+    "street_km_per_km2": {
+      "min": 12.05,
+      "max": 12.05,
+      "fragments": [
+        "pc-casco"
+      ]
+    },
+    "intersections_per_km2": {
+      "min": 182.8,
+      "max": 182.8,
+      "fragments": [
+        "pc-casco"
+      ]
+    },
+    "block_elongation_p50": {
+      "min": 1.42,
+      "max": 1.42,
+      "fragments": [
+        "pc-casco"
+      ]
+    },
+    "block_sides_p50": {
+      "min": 4.0,
+      "max": 4.0,
+      "fragments": [
+        "pc-casco"
+      ]
+    }
+  },
+  "fill": {
+    "method": "parcels",
+    "lot": 26,
+    "footprint": [
+      10.6,
+      25.4
+    ],
+    "height": [
+      6,
+      9
+    ],
+    "setback": 3,
+    "fill": 0.45,
+    "angle": 0,
+    "note": "measured from the window buildings (see provenance.fill_inputs): footprint = side lengths sqrt(p10), sqrt(p90) of the footprint areas; height = levels p10..p90 x scale.storey; fill = coverage x lot^2 / (mean side)^2 capped at 1 (one building per lot cell model, generator calibration pending); setback and angle are not measured (setback 3 m from the corridor profile, angle 0)"
+  },
+  "parks": {
+    "provenance": "measured",
+    "source": "pc-casco",
+    "green_share": 0.0374,
+    "feature_area_m2": {
+      "p10": 43.0,
+      "p50": 149.0,
+      "p90": 1230.0,
+      "n": 52
+    },
+    "n": 52
+  },
+  "elevation": {
+    "provenance": "measured",
+    "source": "pc-casco",
+    "height_m": {
+      "p10": 2.0,
+      "p50": 10.0,
+      "p90": 19.8,
+      "n": 20561
+    },
+    "slope_percent": {
+      "p10": 0.0,
+      "p50": 6.0,
+      "p90": 18.0,
+      "n": 19869
+    },
+    "street_grade_percent": {
+      "p50": 2.2,
+      "p90": 8.2,
+      "n": 129
+    },
+    "n": 20561
+  }
+}

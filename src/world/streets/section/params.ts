@@ -36,7 +36,27 @@ export interface SectionParams {
   block: { p10: number; p50: number; p90: number; sigma: number; elongationP50: number; elongationAim: number };
   intersectionsPerKm2: number;
   streetKmPerKm2: number;
+  /** Class of the street layer (and of its dead ends): `local` when the profile lays avenues, else the boundary class. */
+  streetClass: string;
+  /** The profile's `avenues` block, when it has one: parallel avenue lines laid before the street layer (avenues.ts). */
+  avenues?: AvenueParams;
 }
+
+export interface AvenueParams {
+  /** Share of the street length (alleys excluded) that is avenue-class (measured). */
+  shareOfLength: number;
+  /** Distance between neighbouring parallel avenues (m), p10 / p50 / p90 (measured). */
+  spacing: { p10: number; p50: number; p90: number };
+  /** Share of avenue length with HEAVY_LANES or more lanes per carriageway: generated as class `avenue` (arterial); the rest as `collector`. */
+  heavyShare: number;
+}
+
+/**
+ * Class mapping of a measured avenue (implementation rule, not profile data): the sample tags everything that is not a
+ * residential street as trunk / primary / secondary / tertiary, so the class of an avenue line comes from its lanes per
+ * carriageway: this many or more = a main avenue (street_profiles arterial), fewer = a collector.
+ */
+export const HEAVY_LANES = 3;
 
 /** Inverse of the standard normal CDF (Acklam's rational approximation, |error| < 1.2e-9). */
 export function normalQuantile(p: number): number {
@@ -83,6 +103,7 @@ export function sectionParams(profile: SectionProfile): SectionParams {
   const sigmaCorner = (15 * Math.PI) / 180 / normalQuantile(1 - (1 - within15) / 2);
   const irr = num(net, 'edge_irregularity_p90');
   const junctionAngle = pct(net.min_junction_angle_deg);
+  const avenues = avenueParams(profile);
   return {
     boundaryClass: profile.ports.default_class,
     portWidth: profile.ports.width_m,
@@ -108,7 +129,40 @@ export function sectionParams(profile: SectionProfile): SectionParams {
     },
     intersectionsPerKm2: num(net, 'intersections_per_km2'),
     streetKmPerKm2: num(net, 'street_km_per_km2'),
+    streetClass: avenues ? 'local' : profile.ports.default_class,
+    ...(avenues ? { avenues } : {}),
   };
+}
+
+function avenueParams(profile: SectionProfile): AvenueParams | undefined {
+  const av = profile.avenues as { share_of_street_length: number; spacing_m?: Percentiles; lanes_per_carriageway?: Record<string, number> } | undefined;
+  if (!av) return undefined;
+  // A sample with no parallel avenue pair (a lone through-way, small n) measures no spacing: there is no avenue family to lay and
+  // the network stays one class. Its lanes / width still describe that way, they just have no layer to drive.
+  if (!av.spacing_m) return undefined;
+  if (!av.lanes_per_carriageway) throw new Error(`section ${profile.id}: avenues.spacing_m needs lanes_per_carriageway to lay avenues`);
+  let heavy = 0;
+  for (const [k, v] of Object.entries(av.lanes_per_carriageway)) if (Number(k) >= HEAVY_LANES) heavy += v;
+  return { shareOfLength: av.share_of_street_length, spacing: { p10: av.spacing_m.p10, p50: av.spacing_m.p50, p90: av.spacing_m.p90 }, heavyShare: heavy };
+}
+
+/**
+ * The params of the layers laid between avenues: only the direction families that run along (or across) the avenues
+ * stay, within two corner jitters (the measured spread of right angles, the same bend the aligned cuts allow). A profile
+ * measured on two samples lists the families of both grids; a section lays the avenues along ONE of them, so the streets
+ * between them follow that grid and not the other sample's.
+ */
+export function alignedTo(p: SectionParams, direction: number): SectionParams {
+  const across = (a: number, b: number): number => {
+    const d = Math.abs(norm(a) - norm(b));
+    const m = Math.min(d, Math.PI - d); // 0..pi/2 between undirected lines
+    return Math.min(m, Math.PI / 2 - m); // distance to the nearest of {parallel, perpendicular}
+  };
+  const keep = p.families.filter((f) => across(f.rad, direction) <= 2 * p.jitter);
+  if (keep.length === 0 || keep.length === p.families.length) return p;
+  const directions: number[] = [];
+  for (const f of keep) directions.push(f.rad, norm(f.rad + Math.PI / 2));
+  return { ...p, families: keep, directions };
 }
 
 /** Quantile of the log-normal fitted to a block-area band (median p50, sigma from p10..p90). */

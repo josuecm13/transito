@@ -184,6 +184,10 @@ scale:
 # Key = profile id (must equal the file's `id`); the file names its district.
 section_profiles:
   el-corredor: specs/map/sections/el-corredor.json
+  # Built on its own, as a sector (src/world/sector-build.ts): no street_styles.districts entry, so the Act 1 build ignores it.
+  ciudad-avenues: specs/map/sections/ciudad-avenues.json
+  colon-lowrise: specs/map/sections/colon-lowrise.json
+  pacific-waterfront: specs/map/sections/pacific-waterfront.json
 
 # Generated street network (issue #7). See "Streets" in README.md.
 # Avenues are the hand-drawn `routes` (arterial/highway): the generator treats them as fixed
@@ -221,10 +225,10 @@ street_styles:
     tito-corridor:
       style: section
       reference:
-        - name: La Carpio
-          bbox: [-84.1560494, 9.9581759, -84.1430313, 9.9666528]
-          import_area_id: 6320bab5-c7e1-436d-a7bd-c542ee355cb7
-          note: "San José, Costa Rica — barrio informal"
+        - name: Torrijos Carter
+          bbox: [-79.49493882595787, 9.074706755300037, -79.48766117404212, 9.081893244699964]
+          import_area_id: c60a736a-b36a-41d1-8588-c829f22bea21
+          note: "San Miguelito, Belisario Frías, Panama"
       land_use: { park: 0.06, court: 0.03 }
     costa-del-este:
       style: formal
@@ -259,30 +263,8 @@ blockout:
   seed: 1
   landmark_clearance: 18
   districts:
-    tito-corridor:
-      lot: 22
-      footprint: [8, 16]
-      height: [4, 10]
-      setback: 4
-      fill: 0.75
-      angle: 12
-      method: frontage-lots
-      # Fingerprint of La Carpio (San José, Costa Rica; real informal barrio): median over the 47
-      # blocks of engine run a249a461-91e7-4299-961e-5b9b16e0f1d8 (generation run 2026-10-11, import
-      # area 6320bab5-c7e1-436d-a7bd-c542ee355cb7, bbox of street_styles tito-corridor reference).
-      # Per block the engine measured median + IQR of each quantity; here: median of the block
-      # medians, and median of the block IQRs. Fresh 700 m seed fragment (area b9995d49-b2d3-458e-
-      # 871e-dd8a377286f8, run 0a3f59d8, 2026-11-22, 20 blocks) agrees: width 9.0, depth 11.9,
-      # setback 0.87, gap 0, coverage 0.99. Source: OpenStreetMap buildings and streets,
-      # © OpenStreetMap contributors. No levels are tagged in the area (storeys are drawn).
-      frontage_lots:
-        width:         { median: 9.0,  iqr: 4.5 }   # m along the frontage
-        depth:         { median: 12.2, iqr: 5.5 }   # m into the block
-        front_setback: { median: 1.1,  iqr: 2.2 }   # m from the buildable line (street buffer); only the median is used
-        side_gap:      { median: 0.0,  iqr: 0.0 }   # m between neighbours: continuous rows
-        coverage: 0.98          # 0–1, share of the frontage covered by buildings (outcome measured on La Carpio; the realism test target)
-        two_storey_share: 0.3   # 0–1, share of 2-storey houses among 1/2-storey (engine default; no levels tagged)
-        jitter: { rotation: 8, offset: 1 }   # deg ± / m ± (along, inward): the engine's informal-settlement jitter
+    # tito-corridor (style: section) has no entry here: its building fill is the `fill` block of its
+    # section profile (section_profiles: el-corredor). A profiled district with an entry is a validation error.
     airport:        { lot: 70, footprint: [20, 45], height: [6, 14],  setback: 15, fill: 0.2,  angle: 0 }
     costa-del-este: { lot: 40, footprint: [14, 24], height: [20, 60], setback: 8,  fill: 0.5,  angle: -8 }
 
@@ -497,6 +479,10 @@ procedural:
     sea_bridge: 250             # on a sea cell (causeway)
     canal_bridge: 120           # on a canal cell
     reuse: 0.35                 # on a cell already used by an earlier route of the same mode
+    # Keeps the Interamericana off the shore of the small bay (room for the coastal towers): land within
+    # `distance` m of the sea costs up to 1 + weight times more per metre, smoothly. The term is 0 on Act 1's
+    # rectangle and ramps in over `fade` m outside it, so nothing inside Act 1 re-routes.
+    coast_setback: { routes: [interamericana], distance: 250, weight: 40, exempt: { from: [3588, 562], to: [5450, 3610], fade: 500 } }
     stops:
       colon: [1900, 6950]
       city: [2900, 1300]
@@ -505,12 +491,13 @@ procedural:
       pacifica: [3850, 800]
       balboa: [900, 1250]
       gamboa: [1450, 3600]
+      act1-gate: [3590, 1030]       # where the city road meets Act 1's rectangle; routes pass it so Act 1's roads stay as authored
       corridor-east: [4700, 1500]   # keeps the Interamericana on the eastern plain before it climbs to the airport
     routes:
-      - { id: interamericana, kind: highway, stops: [balboa, city, corridor-east, airport-terminal] }
+      - { id: interamericana, kind: highway, stops: [balboa, city, act1-gate, corridor-east, airport-terminal] }
       - { id: transistmica, kind: highway, stops: [city-north, colon] }
       - { id: gamboa-road, kind: road, stops: [city, gamboa] }
-      - { id: coastal-avenue, kind: road, stops: [old-quarter, city, pacifica] }
+      - { id: coastal-avenue, kind: road, stops: [old-quarter, city, act1-gate, pacifica] }
       - { id: railroad, kind: rail, stops: [balboa, gamboa, colon] }
   # Where towns may grow: slope / height / coast preference; rivers are crossable at low suitability.
   suitability:

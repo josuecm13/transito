@@ -28,9 +28,14 @@ export interface WorldSlice {
   isPlayableLand(p: Vec2): boolean;
 }
 
-export function sliceWorld(spec: WorldSpec): WorldSlice {
+/**
+ * The world cut to `rect`: the active area (Act 1) by default, or any other rect for a sector built on its own
+ * (src/world/sector-build.ts). Same code either way; `spawn` is always the active_area spawn landmark (a sector
+ * build does not use it).
+ */
+export function sliceWorld(spec: WorldSpec, within?: Rect): WorldSlice {
   const { x, y } = spec.activeArea;
-  const rect: Rect = { minX: x[0], maxX: x[1], minY: y[0], maxY: y[1] };
+  const rect: Rect = within ?? { minX: x[0], maxX: x[1], minY: y[0], maxY: y[1] };
 
   const landmarks = spec.landmarks.filter((l) => rectContains(rect, l.position));
 

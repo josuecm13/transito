@@ -1,0 +1,236 @@
+{
+  "id": "colon-lowrise",
+  "district": "colon",
+  "provenance": {
+    "kind": "derived",
+    "reference_fragment": "santa-ana-import",
+    "engine_area_id": "df082f58-1e9c-416b-b110-beac5492e128",
+    "windows": [
+      "pc-dense-lowrise"
+    ],
+    "measured": "2026-11-27",
+    "source": "OpenStreetMap contributors",
+    "note": "Panama City window used as a stand-in for Col\u00f3n: no Col\u00f3n sample; port-industrial adjustments pending; numbers only, no geometry; window values are clipped to the 800 m window; network and block statistics are the windows' eligible unclipped blocks and deduplicated graph edges; with two windows every quantile is the n-weighted mean of the window quantiles (not a pooled quantile) and shares are weighted by length, nodes or area; orientation_families keeps the families of every window at >=8% of its street length, shares weighted by street length; range lists the window values; boundary.openings and the boundary road are not measured (copied from el-corredor); ports.width_m is world.yaml street_styles.hierarchy.<default_class>.width",
+    "fill_inputs": {
+      "buildings_n": 910,
+      "coverage": 0.454,
+      "footprint_area_m2": {
+        "p10": 92.0,
+        "p50": 239.0,
+        "p90": 602.0
+      },
+      "levels": {
+        "p10": 1,
+        "p90": 5,
+        "n": 900,
+        "coverage_share": 0.99
+      },
+      "buildings_per_km2": 1422.0
+    }
+  },
+  "boundary": {
+    "kind": "road",
+    "openings": {
+      "min": 0,
+      "max": 2
+    }
+  },
+  "ports": {
+    "default_class": "local",
+    "width_m": 7
+  },
+  "network": {
+    "orientation_families": [
+      {
+        "deg": 170.2,
+        "share": 0.435
+      },
+      {
+        "deg": 81.1,
+        "share": 0.401
+      }
+    ],
+    "segment_length_m": {
+      "p10": 12.2,
+      "p50": 45.0,
+      "p90": 89.8,
+      "n": 338
+    },
+    "junction_mix": {
+      "dead_end": 0.341,
+      "t": 0.46,
+      "x": 0.199,
+      "n": 261
+    },
+    "min_junction_angle_deg": {
+      "p10": 60.6,
+      "p50": 84.1,
+      "p90": 89.7,
+      "n": 170
+    },
+    "street_km_per_km2": 25.73,
+    "intersections_per_km2": 407.7,
+    "edge_irregularity_p90": 0.035,
+    "edge_irregularity_n": 305
+  },
+  "blocks": {
+    "area_m2": {
+      "p10": 471.0,
+      "p50": 4292.0,
+      "p90": 8531.0,
+      "n": 70
+    },
+    "elongation": {
+      "p10": 1.15,
+      "p50": 1.62,
+      "p90": 2.97,
+      "n": 70
+    },
+    "sides": {
+      "p10": 4.0,
+      "p50": 4.0,
+      "p90": 5.0,
+      "n": 70
+    },
+    "corner_angle_deg": {
+      "p10": 75.8,
+      "p50": 90.3,
+      "p90": 122.8,
+      "n": 305
+    },
+    "share_corners_within_15deg_of_90": 0.744
+  },
+  "range": {
+    "segment_length_p50_m": {
+      "min": 45.0,
+      "max": 45.0,
+      "fragments": [
+        "pc-dense-lowrise"
+      ]
+    },
+    "junction_mix_dead_end": {
+      "min": 0.341,
+      "max": 0.341,
+      "fragments": [
+        "pc-dense-lowrise"
+      ]
+    },
+    "junction_mix_t": {
+      "min": 0.46,
+      "max": 0.46,
+      "fragments": [
+        "pc-dense-lowrise"
+      ]
+    },
+    "junction_mix_x": {
+      "min": 0.199,
+      "max": 0.199,
+      "fragments": [
+        "pc-dense-lowrise"
+      ]
+    },
+    "street_km_per_km2": {
+      "min": 25.73,
+      "max": 25.73,
+      "fragments": [
+        "pc-dense-lowrise"
+      ]
+    },
+    "intersections_per_km2": {
+      "min": 407.7,
+      "max": 407.7,
+      "fragments": [
+        "pc-dense-lowrise"
+      ]
+    },
+    "block_elongation_p50": {
+      "min": 1.62,
+      "max": 1.62,
+      "fragments": [
+        "pc-dense-lowrise"
+      ]
+    },
+    "block_sides_p50": {
+      "min": 4.0,
+      "max": 4.0,
+      "fragments": [
+        "pc-dense-lowrise"
+      ]
+    }
+  },
+  "fill": {
+    "method": "parcels",
+    "lot": 25,
+    "footprint": [
+      9.6,
+      24.5
+    ],
+    "height": [
+      3,
+      15
+    ],
+    "setback": 3,
+    "fill": 0.98,
+    "angle": 0,
+    "note": "measured from the window buildings (see provenance.fill_inputs): footprint = side lengths sqrt(p10), sqrt(p90) of the footprint areas; height = levels p10..p90 x scale.storey; fill = coverage x lot^2 / (mean side)^2 capped at 1 (one building per lot cell model, generator calibration pending); setback and angle are not measured (setback 3 m from the corridor profile, angle 0)"
+  },
+  "parks": {
+    "provenance": "derived",
+    "source": "pc-dense-lowrise",
+    "green_share": 0.0258,
+    "feature_area_m2": {
+      "p10": 76.0,
+      "p50": 240.0,
+      "p90": 1538.0,
+      "n": 35
+    },
+    "note": "Panama City window used as a stand-in for Col\u00f3n: no Col\u00f3n sample; port-industrial adjustments pending"
+  },
+  "elevation": {
+    "provenance": "derived",
+    "source": "pc-dense-lowrise",
+    "height_m": {
+      "p10": 9.0,
+      "p50": 15.3,
+      "p90": 22.0,
+      "n": 4129
+    },
+    "slope_percent": {
+      "p10": 1.7,
+      "p50": 5.7,
+      "p90": 11.9,
+      "n": 4097
+    },
+    "street_grade_percent": {
+      "p50": 2.1,
+      "p90": 5.8,
+      "n": 268
+    },
+    "note": "Panama City window used as a stand-in for Col\u00f3n: no Col\u00f3n sample; port-industrial adjustments pending"
+  },
+  "avenues": {
+    "provenance": "derived",
+    "source": "pc-dense-lowrise",
+    "share_of_street_length": 0.034,
+    "lanes_per_carriageway": {
+      "3": 1.0
+    },
+    "carriageway_width_m": {
+      "min": 6.5,
+      "max": 9.75
+    },
+    "note": "Panama City window used as a stand-in for Col\u00f3n: no Col\u00f3n sample; port-industrial adjustments pending"
+  },
+  "bridges": {
+    "provenance": "authored",
+    "note": "research notes 2026-11-27 (Atlantic Bridge, cable-stayed: main span 530 m, clearance 75 m); canal crossing at the Col\u00f3n side",
+    "span_m": [
+      530,
+      530
+    ],
+    "clearance_m": [
+      75,
+      75
+    ]
+  }
+}

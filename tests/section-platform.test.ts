@@ -43,8 +43,8 @@ function perturbed<T>(fn: () => T): T {
   }
 }
 
-function summary(): { edges: number; blocks: number; buildings: number; hash: string } {
-  const d = buildWorldData(yaml, iso);
+function summary(sector?: string): { edges: number; blocks: number; buildings: number; hash: string; ports?: string } {
+  const d = buildWorldData(yaml, iso, sector === undefined ? {} : { sector });
   const r = (v: number): string => (Math.round(v * 1e6) / 1e6).toFixed(6);
   let h = 0x811c9dc5;
   const mix = (s: string): void => {
@@ -59,7 +59,8 @@ function summary(): { edges: number; blocks: number; buildings: number; hash: st
     return `${p < q ? p + '|' + q : q + '|' + p}|${e.cls}`;
   });
   for (const l of lines.sort()) mix(l);
-  return { edges: d.streets.graph.edges.length, blocks: d.streets.blocks.length, buildings: d.buildings.length, hash: h.toString(16) };
+  const ports = (d.streets.sections ?? []).flatMap((x) => x.ports).map((p) => `${r(p.crossing.x)},${r(p.crossing.y)},${r(p.heading)},${p.cls},${p.width}`).join(';');
+  return { edges: d.streets.graph.edges.length, blocks: d.streets.blocks.length, buildings: d.buildings.length, hash: h.toString(16), ...(sector === undefined ? {} : { ports }) };
 }
 
 test('Act 1 builds the same streets, blocks and buildings when Math.sin/cos/atan2/... are off by 1-2 ulp', () => {
@@ -68,6 +69,42 @@ test('Act 1 builds the same streets, blocks and buildings when Math.sin/cos/atan
   console.log(`unperturbed: ${JSON.stringify(base)}\nperturbed:   ${JSON.stringify(moved)}`);
   assert.deepEqual(moved, base);
 });
+
+// Run 2026-11-27 card S1: the sector build (city-core: avenue layer, class mapping, block-size draws, tiny-block merge) is the same new path,
+// and it must not depend on the engine's last bits either.
+test('the city-core sector build is the same streets, blocks, buildings and ports when Math.sin/cos/atan2/... are off by 1-2 ulp', () => {
+  const base = summary('city-core');
+  const moved = perturbed(() => summary('city-core'));
+  console.log(`unperturbed: ${JSON.stringify({ ...base, ports: undefined })}\nperturbed:   ${JSON.stringify({ ...moved, ports: undefined })}`);
+  assert.deepEqual(moved, base);
+  assert.ok(base.edges > 1000, 'a real build, not an empty one');
+});
+
+// Run 2026-11-29: the bay towers of city-core (profile `towers`, section/towers.ts) on their own. The whole-build comparison above is red for a
+// reason that is not the towers' (the fill buildings of the west of the sector differ by 1-2 ulp, see the run report), so the towers are
+// compared on their own: same places, sizes, angles and heights on every engine.
+test('the bay towers of city-core are the same when Math.sin/cos/atan2/... are off by 1-2 ulp', () => {
+  const key = (): string => {
+    const d = buildWorldData(yaml, iso, { sector: 'city-core' });
+    const r = (v: number): string => (Math.round(v * 1e6) / 1e6).toFixed(6);
+    return d.buildings.filter((b) => b.height >= 60).map((b) => `${r(b.center.x)},${r(b.center.y)},${r(b.width)},${r(b.depth)},${r(b.angle)},${b.height}`).join(';');
+  };
+  const base = key();
+  assert.ok(base.split(';').length >= 8, 'the bay towers are in the compared build');
+  assert.equal(perturbed(key), base);
+});
+
+// Run 2026-11-27 card D2: colon (lone route, no avenue layer, parcels fill) and pacific-locks (avenue layer, towers pending) are two more
+// section paths; each must build the same on every engine. (city-core above is the knife-edge case handled separately.)
+for (const sector of ['colon', 'pacific-locks']) {
+  test(`the ${sector} sector build is the same streets, blocks, buildings and ports when Math.sin/cos/atan2/... are off by 1-2 ulp`, () => {
+    const base = summary(sector);
+    const moved = perturbed(() => summary(sector));
+    console.log(`${sector} unperturbed: ${JSON.stringify({ ...base, ports: undefined })}\n${sector} perturbed:   ${JSON.stringify({ ...moved, ports: undefined })}`);
+    assert.deepEqual(moved, base);
+    assert.ok(base.edges > 200, 'a real build, not an empty one');
+  });
+}
 
 test('dmath agrees with Math.* to better than 1e-13 (and uses nothing but + - * / sqrt floor abs)', async () => {
   const D = await import('../src/world/streets/section/dmath.ts');
@@ -93,4 +130,22 @@ test('dmath agrees with Math.* to better than 1e-13 (and uses nothing but + - * 
   }
   console.log(`dmath worst error vs Math.*: ${JSON.stringify(worst)}`);
   for (const [k, v] of Object.entries(worst)) assert.ok(v < 1e-13, `${k} ${v}`);
+});
+
+// Run 2026-11-27 S2: the perturbation test above cannot see a platform Math.exp that moves one draw by 1-2 ulp (mutation M12b stayed green),
+// so the section generator is proven platform-free by source: nothing in src/world/streets/section/ except dmath.ts itself may call the
+// functions Chrome and Node disagree on.
+test('src/world/streets/section uses none of Math.sin/cos/tan/atan/atan2/asin/acos/exp/log/pow/cbrt (dmath only)', async () => {
+  const { readdirSync } = await import('node:fs');
+  const dir = new URL('../src/world/streets/section/', import.meta.url);
+  const bad: string[] = [];
+  for (const f of readdirSync(dir)) {
+    if (!f.endsWith('.ts') || f === 'dmath.ts') continue;
+    const src = readFileSync(new URL(f, dir), 'utf8').split('\n');
+    src.forEach((line, i) => {
+      if (/^\s*(\/\/|\*|\/\*)/.test(line)) return;
+      if (/\bMath\.(sin|cos|tan|atan|atan2|asin|acos|exp|log|pow|cbrt)\b/.test(line)) bad.push(`${f}:${i + 1}: ${line.trim()}`);
+    });
+  }
+  assert.deepEqual(bad, []);
 });

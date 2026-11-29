@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { assertDifferentData, assertSameData, determinismTest } from './determinism.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseWorldSpec, WorldSpecError } from '../src/world/spec.ts';
+import { loadSectionProfiles, parseSectionProfile, parseWorldSpec, withSectionFill } from '../src/world/spec.ts';
 import type { FrontageLots, WorldSpec } from '../src/world/spec.ts';
 import { sliceWorld } from '../src/world/slice.ts';
 import type { WorldSlice } from '../src/world/slice.ts';
@@ -19,15 +19,19 @@ import { measureFrontage } from './frontage-check.ts';
 import type { FrontageFingerprint } from './frontage-check.ts';
 
 const yaml = readFileSync(join(import.meta.dirname, '../specs/map/world.yaml'), 'utf8');
-const spec = parseWorldSpec(yaml);
+const authored = parseWorldSpec(yaml);
+const DISTRICT = 'tito-corridor';
+const readProfile = (path: string): string => readFileSync(join(import.meta.dirname, '..', path), 'utf8');
+// The corridor's building fill is the `fill` block of its section profile, so the authored spec only gets it through
+// withSectionFill. `spec` is the authored spec plus that fill (authored grid, no section generator): the tests that
+// re-derive the city read it. `game` is the Act 1 build exactly as the game makes it (derived spec + profile).
+const spec = withSectionFill(authored, loadSectionProfiles(authored, readProfile));
 const slice = sliceWorld(spec);
 const net = generateStreets(spec, slice);
-const DISTRICT = 'tito-corridor';
-const fl = spec.blockout.districts[DISTRICT]!.frontageLots!;
 const city = deriveCity(spec, slice, net);
-// The corridor as the game builds it (derived spec + section profile). The authored grid leaves it thin, and
-// the generated corridor only exists with its section profile; the tests that look at the real corridor read this.
+const fl = spec.blockout.districts[DISTRICT]!.frontageLots!;
 const game = act1World();
+const profileText = readProfile('specs/map/sections/el-corredor.json');
 const lotBuildings = (c: City) => c.buildings.filter((b) => b.parcel === -1);
 
 /** The spec with the corridor's frontage fingerprint replaced. */
@@ -38,7 +42,8 @@ const withLots = (s: WorldSpec, patch: Partial<FrontageLots>): WorldSpec => ({
 
 // ------------------------------------------------------------------ spec
 
-test('spec: tito-corridor carries the La Carpio frontage fingerprint', () => {
+test('spec: tito-corridor takes its fill from the section profile (flagged provisional); the other districts keep parcels', () => {
+  assert.equal(authored.blockout.districts[DISTRICT], undefined, 'world.yaml has no blockout entry for a profiled district');
   const d = spec.blockout.districts[DISTRICT]!;
   assert.equal(d.method, 'frontage-lots');
   assert.deepEqual(fl.width, { median: 9, iqr: 4.5 });
@@ -46,26 +51,25 @@ test('spec: tito-corridor carries the La Carpio frontage fingerprint', () => {
   assert.deepEqual(fl.frontSetback, { median: 1.1, iqr: 2.2 });
   assert.deepEqual(fl.sideGap, { median: 0, iqr: 0 });
   assert.equal(fl.coverage, 0.98);
-  // The other districts keep the parcel method.
-  for (const [id, b] of Object.entries(spec.blockout.districts)) if (id !== DISTRICT) assert.equal(b.method, 'parcels', id);
-  assert.match(yaml, /© OpenStreetMap contributors/);
-  assert.match(yaml, /a249a461-91e7-4299-961e-5b9b16e0f1d8/);
+  for (const [id, b] of Object.entries(spec.blockout.districts)) if (id !== DISTRICT && id !== 'city-core') assert.equal(b.method, 'parcels', id); // city-core: provisional frontage fill of its sector profile (S2)
+  const fill = (JSON.parse(profileText) as { fill: { provisional: boolean; note: string } }).fill;
+  assert.equal(fill.provisional, true);
+  assert.match(fill.note, /pending a measured Panama sample/);
 });
 
-test('spec: a broken frontage_lots block reports its problems', () => {
-  const broken = (from: RegExp, to: string): void => {
-    const text = yaml.replace(from, to);
-    assert.notEqual(text, yaml, `mutation ${from} must change the yaml`);
-    assert.throws(() => parseWorldSpec(text), WorldSpecError, String(from));
+test('profile fill: a broken frontage_lots block reports its problems', () => {
+  const broken = (mut: (f: Record<string, any>) => void, why: RegExp): void => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const p = JSON.parse(profileText) as { fill: Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+    mut(p.fill);
+    const probs = parseSectionProfile(JSON.stringify(p), authored).problems;
+    assert.ok(probs.some((m) => why.test(m)), `${why}: ${JSON.stringify(probs)}`);
   };
-  broken(/width:\s+{ median: 9\.0,\s+iqr: 4\.5 }/, 'width: { median: 9.0 }');
-  broken(/side_gap:\s+{ median: 0\.0,\s+iqr: 0\.0 }/, 'side_gap: { median: -1, iqr: 0.0 }');
-  broken(/two_storey_share: 0\.3/, 'two_storey_share: 1.5');
-  broken(/^ {6}method: frontage-lots/m, '      method: lots');
-  broken(/two_storey_share: 0\.3 /, 'two_storey_share: 0.3\n        level_height: 3\n       '); // storeys come from scale.storey
-  const noBlock = yaml.replace(/ {6}frontage_lots:\n( {8}.*\n)+/, '');
-  assert.notEqual(noBlock, yaml);
-  assert.throws(() => parseWorldSpec(noBlock), WorldSpecError, 'frontage-lots without its block');
+  broken((f) => { delete f.frontage_lots.width.iqr; }, /fill\.frontage_lots\.width\.iqr/);
+  broken((f) => { f.frontage_lots.side_gap.median = -1; }, /side_gap\.median/);
+  broken((f) => { f.frontage_lots.two_storey_share = 1.5; }, /two_storey_share: must be in \[0, 1\]/);
+  broken((f) => { f.method = 'lots'; }, /fill\.method/);
+  broken((f) => { f.frontage_lots.level_height = 3; }, /level_height: unknown key/); // storeys come from scale.storey
+  broken((f) => { delete f.frontage_lots; }, /fill\.frontage_lots/);
 });
 
 test('port: stableUnit / drawStoreys match the engine (values pinned by its own tests)', () => {
@@ -201,7 +205,7 @@ test('landmark clearance holds, and a landmark dropped in the dense corridor rea
 
 // ------------------------------------------------------------------ fingerprint band
 
-/** Stated band around the La Carpio numbers (see world.yaml `frontage_lots`). */
+/** Stated band around the fill fingerprint numbers (section profile `fill`, `fl` below). */
 const BAND = {
   coverageBelow: 0.08, //     coverage >= spec.coverage - 0.08  (corner setbacks cost the rest)
   widthRel: 0.2, //           width median within ±20 %
@@ -222,7 +226,7 @@ function bandViolations(fp: FrontageFingerprint, lots: FrontageLots): string[] {
 
 const measured = measureFrontage(game.city, game.streets.graph, DISTRICT);
 
-test('measured fingerprint of the generated corridor lands inside the La Carpio band', () => {
+test('measured fingerprint of the generated corridor lands inside the stated fingerprint band', () => {
   console.log(`corridor fingerprint: ${JSON.stringify(measured)}`);
   assert.ok(measured.samples > 20000 && measured.buildings > 1000, 'the measurement saw the corridor');
   assert.deepEqual(bandViolations(measured, fl), []);

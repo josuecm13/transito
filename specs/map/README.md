@@ -185,6 +185,31 @@ How it is used:
   El Corredor's profile is calibrated on the Torrijos-Carter fragment (Belisario Frias, San
   Miguelito), with ranges from other Panama fragments; La Carpio is not used.
 
+### Sector builds (a profiled district outside the Act 1 rect)
+
+`buildWorldData(yaml, isthmus, { sector: '<district>' })` (`src/world/sector-build.ts`) runs the **same** street / city /
+walk pipeline as Act 1 on the rect of one profiled district (its grid box + one grid cell), with that district's profile only.
+A profile listed in `section_profiles:` **without** a `street_styles.districts` entry is a sector profile: the Act 1 build ignores
+it (`act1Profiles`), so binding `city-core` there cannot change Act 1 (the district has 39 grid cells inside the Act 1 rect, and a
+section laid on them gave 921 edges instead of 790). The sector's park share is the profile's `parks.green_share`; its fill is the
+profile's `fill`. A profile with an `avenues` block gets an avenue layer first (`section/avenues.ts`): parallel lines along the
+family direction nearest to the section's long axis, spaced by the measured `spacing_m` band, class `avenue` (street_profiles
+arterial) for the share of lanes >= 3 and `collector` for the rest; the streets between them follow that grid (`alignedTo`).
+`roundabouts` and `bridges` blocks are validated but **not built yet**: the section names them in `SectionInfo.pending`.
+
+**Towers** (`towers` block, authored; `src/world/streets/section/towers.ts`, run 2026-11-29) are built after the city step: a row of tall
+buildings on their own lots along a shore chain of the section outline. `placement.shore: "concave"` follows the bays only (the outline
+vertices between two neighbouring vertices of its convex hull that dip at least `pocket_depth_m`, water on the chord side, trimmed to the
+reflex part: a bay is water partially enclosed by land between two headlands, computed, never named); `"coast"` (default) follows every
+sea-facing stretch. A slot every `min_spacing_m` or a little more draws a fixed 5 numbers (jitter, height, footprint, aspect, gap); the
+footprint's long side runs along the shore, its seaward face `distance_to_avenue_m` from the kerb of the boundary road, `aspect` = long /
+short side; a tower keeps `distance_to_coast_m[0]` of land to the water, the fill's setback from the kerb of every street, `min_spacing_m`
+from the other towers and the landmark clearance; the fill buildings under its lot are removed; the count is capped at `share_of_buildings`
+of all the buildings. Heights are whole storeys (`scale.storey`) and must exceed the tallest building of the profile's own fill. The
+`ciudad-avenues` row follows the bay of La Ciudad (between the old-quarter tip [2600, 200] and the Punta Pacifica point [3900, 550] of
+`geometry.land`: the reflex vertices [2650, 600] .. [3600, 850]); `pacific-waterfront` has the same block with `shore: concave`, so a sector
+without a bay (the canal locks) gets none.
+
 ### Determinism across engines
 
 Chrome and Node return **different** results for `Math.sin/cos/tan/atan/atan2/asin/acos/exp/log/pow/cbrt`

@@ -1,6 +1,8 @@
 import { BoxGeometry, CapsuleGeometry, Group, Mesh, MeshStandardMaterial } from 'three/webgpu';
 import type { GamePlugin } from '../ecs/plugin.ts';
-import { CameraControlKey, WorldDataKey } from './keys.ts';
+import { CameraControlKey, SectorWorldsKey, WorldDataKey } from './keys.ts';
+import { parseSpawnPoint } from '../sim/launch-flags.ts';
+import { terrainFor } from '../world/rect-cut.ts';
 import { specToScene } from '../world/coords.ts';
 import { desiredVelocity, turnTowards, yawFacing } from '../sim/locomotion.ts';
 import { TITO_BODY, centerY } from '../sim/body.ts';
@@ -20,18 +22,24 @@ export const player: GamePlugin = {
   name: 'player',
   dependsOn: ['world-data', 'world-physics', 'camera-settings'],
   setup(ctx) {
-    const { slice, terrain } = ctx.services.get(WorldDataKey);
+    const act1 = ctx.services.get(WorldDataKey);
+    const { slice } = act1;
     const camera = ctx.services.get(CameraControlKey);
     const { rapier: R, world } = ctx.physics;
 
-    let start = slice.spawn;
+    let start = slice.spawn.position;
     const wanted = new URLSearchParams(window.location.search).get('spawn');
     if (wanted) {
+      // `?spawn=x,y`: a spec point anywhere on the map (dev affordance, e.g. to walk a sector next to Act 1); else a landmark id.
+      const at = parseSpawnPoint(wanted);
       const l = slice.landmarks.find((m) => m.id === wanted);
-      if (l) start = l;
-      else console.warn(`[player] ?spawn="${wanted}" is not a landmark in the active slice; using default spawn`);
+      if (at) start = at;
+      else if (l) start = l.position;
+      else console.warn(`[player] ?spawn="${wanted}" is neither x,y nor a landmark in the active slice; using default spawn`);
     }
-    const p0 = specToScene(start.position, terrain.heightAt(start.position.x, start.position.y));
+    // Stand on the ground model of whichever world holds the start (Act 1's fine grid, a sector's, else the far grid).
+    const terrain = terrainFor(act1, ctx.services.has(SectorWorldsKey) ? ctx.services.get(SectorWorldsKey) : [], start);
+    const p0 = specToScene(start, terrain.heightAt(start.x, start.y));
 
     const body = world.createRigidBody(
       R.RigidBodyDesc.kinematicPositionBased().setTranslation(p0.x, p0.y + CENTER_Y + SPAWN_LIFT, p0.z),

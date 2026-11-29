@@ -16,14 +16,21 @@
 #   - mean_segment_m: mean length of unique edges (m).
 #   - km2: st_area(bbox::geography) / 1e6.
 # Known gap: the engine does not import footway/path/steps, so alleys and stairs of informal
-#   barrios are missing from La Carpio's numbers (real density is higher).
+#   barrios are missing from Torrijos Carter's numbers (real density is higher).
+# Torrijos Carter (San Miguelito) uses CLIPPED densities: map-data?mode=clip cuts every segment at
+#   the sector bbox, so only the street length and nodes inside the box count against the box area
+#   (km2). The other sectors keep mode=filter (whole segments of the area; their SQL parity values
+#   are frozen below). Same sector with mode=filter: intersections_per_km2 264.18, street_km_per_km2
+#   28.11, dead_end/t/x 0.274/0.583/0.143 (+9% and +16% vs clipped). Block metrics do not depend on
+#   the mode. `npm run references` fetches mode=filter, so re-running it would overwrite the
+#   Torrijos Carter entry with the unclipped numbers.
 #
 # method: map-data = every entry below is written by `npm run references` (tools/reference-sectors.mjs):
 # the engine's map-data for the sector, measured by src/world/street-metrics.ts (the single metric
 # definition). The SQL query below produced the original values and is kept as the cross-check.
 
 query: |
-  with a as (select id, place_name, st_area(bbox::geography)/1e6 km2 from import_areas where place_name in ('Santa Ana','La Carpio')),
+  with a as (select id, place_name, st_area(bbox::geography)/1e6 km2 from import_areas where place_name in ('Santa Ana')),
   b as (select import_area_id, percentile_cont(array[0.1,0.5,0.9]) within group (order by area_square_meters) q, count(*) n
         from blocks where not is_median and not is_clipped group by 1),
   e as (select distinct n.import_area_id, least(from_node_id,to_node_id) u, greatest(from_node_id,to_node_id) v, s.distance_meters
@@ -35,26 +42,26 @@ query: |
   from a join b on b.import_area_id = a.id join dd on dd.import_area_id = a.id join l on l.import_area_id = a.id;
 
 references:
-  La Carpio:
-    place_name: "La Carpio"
-    import_area_id: 6320bab5-c7e1-436d-a7bd-c542ee355cb7
-    bbox: [-84.1560494, 9.9581759, -84.1430313, 9.9666528]
-    km2: 1.3383990621123585
-    extracted: "2026-10-31"
-    source: "geospatial-reconstruction-engine GET /import-areas/6320bab5-c7e1-436d-a7bd-c542ee355cb7/map-data?mode=filter"
+  Torrijos Carter:
+    place_name: "Belisario Frías"
+    import_area_id: c60a736a-b36a-41d1-8588-c829f22bea21
+    bbox: [-79.49493882595787, 9.074706755300037, -79.48766117404212, 9.081893244699964]
+    km2: 0.6359217309537539
+    extracted: "2026-11-27"
+    source: "geospatial-reconstruction-engine GET /import-areas/c60a736a-b36a-41d1-8588-c829f22bea21/map-data?mode=clip"
     attribution: "© OpenStreetMap contributors"
     method: map-data
     metrics:
-      blocks_measured: 53
-      block_area_p10_m2: 2571.509771051863
-      block_area_median_m2: 6053.310631058179
-      block_area_p90_m2: 14728.78847741571
-      dead_end_share: 0.3
-      t_share: 0.6
-      x_share: 0.1
-      intersections_per_km2: 156.90387564121778
-      street_km_per_km2: 19.483873902580232
-      mean_segment_m: 93.46666149651915
+      blocks_measured: 39
+      block_area_p10_m2: 2714.2507020920516
+      block_area_median_m2: 4427.563990847673
+      block_area_p90_m2: 7429.299539494705
+      dead_end_share: 0.3181818181818182
+      t_share: 0.525974025974026
+      x_share: 0.15584415584415584
+      intersections_per_km2: 242.16816709350562
+      street_km_per_km2: 24.215583093410093
+      mean_segment_m: 72.29678646392397
   Santa Ana:
     place_name: "Santa Ana"
     import_area_id: df082f58-1e9c-416b-b110-beac5492e128
@@ -89,8 +96,8 @@ band:
     intersections_per_km2_rel: 0.30
     street_km_per_km2_rel: 0.30
   overrides:
-    # Small sample (53 blocks) → wider band.
-    La Carpio:
+    # Small sample (39 blocks) → wider band (same widths the 53-block sector had).
+    Torrijos Carter:
       block_area_median_rel: 0.45
       block_area_p90_rel: 0.60
       node_share_abs: 0.10

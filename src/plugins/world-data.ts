@@ -3,7 +3,8 @@ import { isthmusUrl } from 'virtual:isthmus';
 import type { GamePlugin } from '../ecs/plugin.ts';
 import { decodeIsthmus } from '../world/proc/isthmus-codec.ts';
 import { buildWorldData } from '../world/world-data.ts';
-import { WorldDataKey } from './keys.ts';
+import { parseSectorFlag } from '../sim/launch-flags.ts';
+import { SectorWorldsKey, WorldDataKey, type SectorWorld } from './keys.ts';
 
 export const worldData: GamePlugin = {
   name: 'world-data',
@@ -17,6 +18,17 @@ export const worldData: GamePlugin = {
     const data = buildWorldData(raw, isthmus);
     const t2 = performance.now();
     ctx.services.provide(WorldDataKey, data);
+    // Sectors outside Act 1 (streets, blocks, buildings only), built from the same isthmus; `?sector=none` skips them.
+    const sectors: SectorWorld[] = parseSectorFlag(window.location.search).map((id) => {
+      const s0 = performance.now();
+      const sd = buildWorldData(raw, isthmus, { sector: id });
+      console.log(
+        `[world-data] sector ${id}: street edges=${sd.streets.graph.edges.length} blocks=${sd.streets.blocks.length} ` +
+          `buildings=${sd.buildings.length} generated in ${(performance.now() - s0).toFixed(0)} ms`,
+      );
+      return { id, data: sd };
+    });
+    ctx.services.provide(SectorWorldsKey, sectors);
     console.log(
       `[world-data] street edges=${data.streets.graph.edges.length} blocks=${data.streets.blocks.length} ` +
         `buildings=${data.buildings.length} walkGraph nodes=${data.walkGraph.nodes.length} ` +

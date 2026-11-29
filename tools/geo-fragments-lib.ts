@@ -188,7 +188,7 @@ export function buildingStats(buildings: BuildingLike[], fragmentKm2: number, la
     height_m: { coverage: n ? r(heights.length / n, 4) : 0, ...(heights.length ? quantiles(heights, 1) : {}) },
     data_quality: sparse
       ? `sparse: ${facts} (thresholds: < ${SPARSE_BUILDINGS_PER_KM2} per km2 or < ${SPARSE_FOOTPRINT_COVER * 100}% cover). ` +
-        'OSM building gaps are common in Panama barrios; read lot, footprint and fill from a better-mapped analogue (see la-carpio) and say so.'
+        'OSM building gaps are common in Panama barrios; read lot, footprint and fill from a better-mapped analogue fragment and say so.'
       : `ok: ${facts}.`,
   };
 }

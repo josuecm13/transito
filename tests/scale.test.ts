@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseWorldSpec, WorldSpecError } from '../src/world/spec.ts';
+import { parseSectionProfile, parseWorldSpec, WorldSpecError } from '../src/world/spec.ts';
+import { isWholeStoreys, storeyRange, streetScaleProblems, wholeLanes, wholeStoreyHeight } from '../src/world/scale.ts';
 import { sliceWorld } from '../src/world/slice.ts';
 import { deriveCity, generateStreets } from '../src/world/streets/index.ts';
-import { isWholeStoreys, storeyRange, streetScaleProblems, wholeLanes, wholeStoreyHeight } from '../src/world/scale.ts';
 import { act1World } from './act1-world.ts';
 import { TITO_BODY, bodyHeight } from '../src/sim/body.ts';
 
@@ -23,7 +23,9 @@ test('spec: scale: holds the human-sized measures', () => {
   assert.equal(scale.sidewalkMin, 1.5);
   assert.deepEqual(scale.traffic, ['highway', 'arterial', 'road']);
   // One source for the storey: the frontage-lots fingerprint reads it from scale:.
-  for (const d of Object.values(spec.blockout.districts)) if (d.frontageLots) assert.equal(d.frontageLots.levelHeight, scale.storey);
+  const withLots = Object.values(act1World().spec.blockout.districts).filter((d) => d.frontageLots);
+  assert.ok(withLots.length >= 1, 'the corridor fill (from its section profile) carries a frontage fingerprint');
+  for (const d of withLots) assert.equal(d.frontageLots!.levelHeight, scale.storey);
 });
 
 test('Tito is as tall as scale.human', () => {
@@ -61,26 +63,34 @@ test('spec: broken scale rules are rejected', () => {
   broken(/height: \[6, 14\]/, 'height: [4, 5]', /airport\.height: \[4, 5\] holds no whole 3 m storey/);
   broken(/traffic: \[highway, arterial, road\]/, 'traffic: [highway, arterial, street]', /unknown street_profiles kind "street"/);
   broken(/ sidewalk_min: 1\.5 /, ' sidewalk_min: 1.5 \n  storeys: 3\n', /scale\.storeys: unknown key/);
-  broken(/two_storey_share: 0\.3 /, 'two_storey_share: 0.3\n        level_height: 3\n       ', /level_height: unknown key/);
+  // The frontage fingerprint now lives in the section profile (fill.frontage_lots): same rule there.
+  const prof = readFileSync(join(import.meta.dirname, '../specs/map/sections/el-corredor.json'), 'utf8');
+  const badProf = prof.replace('"two_storey_share": 0.3', '"two_storey_share": 0.3, "level_height": 3');
+  assert.notEqual(badProf, prof, 'mutation must change the profile');
+  assert.ok(parseSectionProfile(badProf, spec).problems.some((m) => /level_height: unknown key/.test(m)));
 });
 
 // ------------------------------------------------------------------ what the game generates
 
-const slice = sliceWorld(spec);
-const net = generateStreets(spec, slice);
-const city = deriveCity(spec, slice, net);
+// Two builds: the authored spec (airport and costa-del-este parcels, as drawn in world.yaml) and the Act 1 build as the
+// game makes it (derived spec + section profile: the corridor's fill comes from its profile).
+const gameWorld = act1World();
+const authoredCity = deriveCity(spec, sliceWorld(spec), generateStreets(spec, sliceWorld(spec)));
 
 test('generated buildings are whole storeys inside their district range', () => {
-  assert.ok(city.buildings.length > 1000, `${city.buildings.length} buildings`);
-  const bad = city.buildings.filter((b) => {
-    const [lo, hi] = spec.blockout.districts[b.district]!.height;
-    const frontage = b.parcel === -1; // frontage lots draw 1–2 storeys from their fingerprint, not the range
-    return !isWholeStoreys(b.height, scale.storey) || (!frontage && (b.height < lo || b.height > hi));
-  });
-  assert.equal(bad.length, 0, `${bad.length} buildings off-scale, e.g. ${bad.slice(0, 3).map((b) => `${b.district} ${b.height.toFixed(2)} m`).join(', ')}`);
+  assert.ok(authoredCity.buildings.length > 300, `${authoredCity.buildings.length} authored buildings`);
+  assert.ok(gameWorld.city.buildings.length > 1000, `${gameWorld.city.buildings.length} game buildings`);
+  for (const [name, c, sp] of [['authored', authoredCity, spec], ['game', gameWorld.city, gameWorld.spec]] as const) {
+    const bad = c.buildings.filter((b) => {
+      const [lo, hi] = sp.blockout.districts[b.district]!.height;
+      const frontage = b.parcel === -1; // frontage lots draw 1–2 storeys from their fingerprint, not the range
+      return !isWholeStoreys(b.height, scale.storey) || (!frontage && (b.height < lo || b.height > hi));
+    });
+    assert.equal(bad.length, 0, `${name}: ${bad.length} buildings off-scale, e.g. ${bad.slice(0, 3).map((b) => `${b.district} ${b.height.toFixed(2)} m`).join(', ')}`);
+  }
   // Every parcel district really produces several storey counts (the rounding doesn't flatten them).
   for (const id of ['airport', 'costa-del-este']) {
-    const storeys = new Set(city.buildings.filter((b) => b.district === id).map((b) => Math.round(b.height / scale.storey)));
+    const storeys = new Set(authoredCity.buildings.filter((b) => b.district === id).map((b) => Math.round(b.height / scale.storey)));
     assert.ok(storeys.size >= 2, `${id}: ${[...storeys].join(', ')} storeys`);
   }
 });

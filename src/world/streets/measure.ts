@@ -20,7 +20,7 @@
  *   not exist: their edges leave the node degrees and the street length, and blocks are recomputed
  *   as the faces of the graph without them (an alley that splits a block no longer does). Use it
  *   to compare an informal district against a reference whose source has no such streets: the
- *   engine does not import footway / path / steps, so La Carpio's frozen metrics contain no
+ *   engine does not import footway / path / steps, so the frozen Torrijos Carter metrics contain no
  *   alleys, and the generator's alleys play that role. Recomputing faces needs a playable-land
  *   test: `isInside` (default: sliceWorld(spec).isPlayableLand).
  */

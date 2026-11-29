@@ -66,6 +66,8 @@ export interface DetailLayer {
   base?: BaseImage;
   /** M2: the base downsampled and blurred once; drawn under `base` so the far ground is soft and cheap. */
   far?: BaseImage;
+  /** Sectors loaded next to Act 1 (streets / blocks / buildings only): their own M0 layer over their own rect, drawn under Act 1's. */
+  extras?: { rect: Rect; layer: StaticLayer }[];
 }
 
 export interface WorldMapFrame {
@@ -307,37 +309,43 @@ export function drawWorldMap(g: Ctx, frame: WorldMapFrame, data: WorldData, deta
     g.fillRect(x0, a.y, w + 1, b.y - a.y);
   }
 
-  // --- Active area in detail (cached layer placed at its world position, clipped to slice.rect).
+  // --- Detail layers (cached layer placed at its world position, clipped to its rect): sectors first, Act 1 on top.
   const r = slice.rect;
   const nw = toS({ x: r.minX, y: r.maxY });
   const se = toS({ x: r.maxX, y: r.minY });
   const k = detail.metersPerPx / mpp; // screen px per layer px
-  const lo = detail.layer.toLayer({ x: r.minX, y: r.maxY });
-  const drawDetail = (target: Ctx): void => {
-    target.beginPath();
-    target.rect(nw.x, nw.y, se.x - nw.x, se.y - nw.y);
-    target.clip();
-    target.imageSmoothingEnabled = true;
-    target.imageSmoothingQuality = 'high';
-    target.drawImage(detail.layer.canvas, nw.x - lo.x * k, nw.y - lo.y * k, detail.layer.canvas.width * k, detail.layer.canvas.height * k);
-  };
-  if (detail.far) drawFaded(g, focus, radii.r0 / mpp, radii.r1 / mpp, drawDetail);
-  else {
+  const drawRectDetail = (rect: Rect, layer: StaticLayer): void => {
+    const a = toS({ x: rect.minX, y: rect.maxY });
+    const b = toS({ x: rect.maxX, y: rect.minY });
+    const lo = layer.toLayer({ x: rect.minX, y: rect.maxY });
+    const drawDetail = (target: Ctx): void => {
+      target.beginPath();
+      target.rect(a.x, a.y, b.x - a.x, b.y - a.y);
+      target.clip();
+      target.imageSmoothingEnabled = true;
+      target.imageSmoothingQuality = 'high';
+      target.drawImage(layer.canvas, a.x - lo.x * k, a.y - lo.y * k, layer.canvas.width * k, layer.canvas.height * k);
+    };
+    if (detail.far) drawFaded(g, focus, radii.r0 / mpp, radii.r1 / mpp, drawDetail);
+    else {
+      g.save();
+      drawDetail(g);
+      g.restore();
+    }
+    // The detail covered the shallows inside the rect: redraw them there, on the sea side only.
     g.save();
-    drawDetail(g);
+    g.beginPath();
+    g.rect(a.x, a.y, b.x - a.x, b.y - a.y);
+    g.clip();
+    g.beginPath();
+    g.rect(0, 0, vp.w, vp.h);
+    for (const sh of landShapes) tracePath(g, sh, toS, true);
+    g.clip('evenodd');
+    shallows();
     g.restore();
-  }
-  // The detail covered the shallows inside the rect: redraw them there, on the sea side only.
-  g.save();
-  g.beginPath();
-  g.rect(nw.x, nw.y, se.x - nw.x, se.y - nw.y);
-  g.clip();
-  g.beginPath();
-  g.rect(0, 0, vp.w, vp.h);
-  for (const s of landShapes) tracePath(g, s, toS, true);
-  g.clip('evenodd');
-  shallows();
-  g.restore();
+  };
+  for (const e of detail.extras ?? []) drawRectDetail(e.rect, e.layer);
+  drawRectDetail(r, detail.layer);
 
   // --- Beyond the playable boundary: shaded + hatched, over the detail too.
   g.save();

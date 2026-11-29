@@ -19,7 +19,7 @@ import { slopeField } from './hydrology.ts';
 import { floodReservoir, type LakeResult } from './lake.ts';
 import { generateRelief, type ReliefResult } from './relief.ts';
 import { COVER_MANGROVE, type Dot, type RenderInput, type Stroke } from './render.ts';
-import { nearRoads, routeRoads, type RoadsResult } from './roads.ts';
+import { joinAtExempt, nearRoads, routeRoads, type RoadsResult } from './roads.ts';
 import { growTowns, suitability, type GrowthResult, type TownSpec } from './settlements.ts';
 import { routeTransit, type TransitResult } from './transit.ts';
 import { placeAct1, type Act1Placement } from './act1.ts';
@@ -164,14 +164,14 @@ export function generateIsthmus(spec: WorldSpec, opts: { cell?: number; config?:
   const stopOf = (stops: Readonly<Record<string, Vec2>>) => (id: string): Vec2 => (id === AIRPORT_TERMINAL_STOP ? terminal : stops[id]!);
   const roadStop = stopOf(P.roads.stops);
   const { grade, bridge, seaBridge, canalBridge, reuse } = P.roads;
-  const roads = routeRoads(height, relief.land, blocked, wet, {
-    grade,
-    bridge,
-    seaBridge,
-    canalBridge,
-    reuse,
-    routes: P.roads.routes.map((rt) => ({ id: rt.id, kind: rt.kind, stops: rt.stops.map(roadStop) })),
-  });
+  const roadSpec = { grade, bridge, seaBridge, canalBridge, reuse, routes: P.roads.routes.map((rt) => ({ id: rt.id, kind: rt.kind, stops: rt.stops.map(roadStop) })) };
+  // The planning network is what towns, districts and transit grew along; the built network is the same
+  // routes kept off the shore (`coast_setback`). They are one and the same without a setback, and they
+  // meet at the Act 1 gate, so everything derived from the plan (Act 1 included) stays as it was.
+  const planRoads = routeRoads(height, relief.land, blocked, wet, roadSpec);
+  const roads = P.roads.coastSetback
+    ? joinAtExempt(height, blocked, planRoads, routeRoads(height, relief.land, blocked, wet, { ...roadSpec, coastSetback: { ...P.roads.coastSetback, distToSea: relief.distToSea } }), P.roads.coastSetback.exempt)
+    : planRoads;
   report.push(`roads: ${roads.paths.map((r) => `${r.id} ${r.cells.length}`).join(', ')}`);
 
   const slope = slopeField(height);
@@ -194,12 +194,12 @@ export function generateIsthmus(spec: WorldSpec, opts: { cell?: number; config?:
   }
   const suit = suitability(height, slope, relief.land, unbuildable, riverMask, relief.distToSea, P.suitability);
   const highways = mask(shape);
-  for (const r of roads.paths) if (r.kind !== 'rail') for (const c of r.cells) highways.data[c] = 1;
+  for (const r of planRoads.paths) if (r.kind !== 'rail') for (const c of r.cells) highways.data[c] = 1;
   const allRoads = nearRoads(highways, 90);
   // A town with `seedAlong` (El Corredor) is seeded along its route, from the `from` stop towards the
   // route's end (the airport), and grows only near that stretch.
   const seedAlong = (route: string, from: Vec2, reach?: number): { seeds: Vec2[]; near: MaskGrid; allowed?: MaskGrid } => {
-    const path = roads.paths.find((r) => r.id === route)!;
+    const path = planRoads.paths.find((r) => r.id === route)!;
     // Nearest path cell to the stop (stops are snapped to dry land, so match by distance).
     let startK = 0;
     let bestD = Number.POSITIVE_INFINITY;
@@ -273,7 +273,7 @@ export function generateIsthmus(spec: WorldSpec, opts: { cell?: number; config?:
     roads: highways,
     distToSea: relief.distToSea,
     stations: transit.stations.filter((s) => s.lines.some((l) => metroLines.has(l))).map((s) => s.at),
-    routeCells: new Map(roads.paths.map((r) => [r.id, r.cells] as const)),
+    routeCells: new Map(planRoads.paths.map((r) => [r.id, r.cells] as const)),
     airfield: airfieldMask,
   });
   if (P.districts.items.length) report.push(`districts: ${districts.ids.map((id, k) => `${id} ${districts.areasKm2[k]!.toFixed(2)} km²`).join(', ')}; dense ${districts.denseKm2.toFixed(2)} km²`);

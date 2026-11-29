@@ -12,6 +12,7 @@
  */
 import type { Vec2 } from '../vec.ts';
 import type { Rect } from '../geometry.ts';
+import { subtractRects } from '../rect-cut.ts';
 import type { HeightGrid } from '../height-grid.ts';
 import type { LandCover } from '../cover.ts';
 import type { LockOut, RiverCourse, WaterPolygon } from '../water.ts';
@@ -115,6 +116,43 @@ export class ProcTerrain {
     const heights = new Float32Array(g.rows * g.cols);
     for (let c = 0; c < g.cols; c++) for (let r = 0; r < g.rows; r++) heights[r + c * g.rows] = g.data[(g.rows - 1 - r) * g.cols + c]!;
     return { nrows, ncols, heights, scale: { x: ncols * g.cell, y: 1, z: nrows * g.cell }, center: { x: g.x0 + (ncols * g.cell) / 2, z: -(g.y0 + (nrows * g.cell) / 2) } };
+  }
+
+  /**
+   * The fine grid as Rapier heightfields, minus the cells that lie wholly inside `holes` (one rect or a list, spec metres): disjoint
+   * pieces (each hole leaves west, east, south, north of itself), each in `heightfield()`'s layout. Without a hole: the one whole piece.
+   * A sector that overlaps Act 1's grid (and the sectors before it) uses this so they never stack colliders over the same ground.
+   */
+  heightfieldPieces(holes?: Rect | readonly Rect[]): ReturnType<ProcTerrain['heightfield']>[] {
+    const g = this.grid;
+    const ncols = g.cols - 1;
+    const nrows = g.rows - 1;
+    const clamp = (v: number, hi: number): number => Math.min(hi, Math.max(0, v));
+    // Cell ranges [a, b) on each axis, as rects in cell units; a hole is the cells fully inside it.
+    const cellHole = (hole: Rect): Rect => ({
+      minX: clamp(Math.ceil((hole.minX - g.x0) / g.cell), ncols),
+      maxX: clamp(Math.floor((hole.maxX - g.x0) / g.cell), ncols),
+      minY: clamp(Math.ceil((hole.minY - g.y0) / g.cell), nrows),
+      maxY: clamp(Math.floor((hole.maxY - g.y0) / g.cell), nrows),
+    });
+    const list = holes === undefined ? [] : Array.isArray(holes) ? (holes as readonly Rect[]) : [holes as Rect];
+    const pieces = subtractRects({ minX: 0, maxX: ncols, minY: 0, maxY: nrows }, list.map(cellHole).filter((h) => h.maxX > h.minX && h.maxY > h.minY));
+    const ranges = pieces.map((p): [number, number, number, number] => [p.minX, p.maxX, p.minY, p.maxY]);
+    return ranges
+      .filter(([ca, cb, ra, rb]) => cb > ca && rb > ra)
+      .map(([ca, cb, ra, rb]) => {
+        const pc = cb - ca;
+        const pr = rb - ra;
+        const heights = new Float32Array((pr + 1) * (pc + 1));
+        for (let c = 0; c <= pc; c++) for (let r = 0; r <= pr; r++) heights[r + c * (pr + 1)] = g.data[(rb - r) * g.cols + ca + c]!;
+        return {
+          nrows: pr,
+          ncols: pc,
+          heights,
+          scale: { x: pc * g.cell, y: 1, z: pr * g.cell },
+          center: { x: g.x0 + ((ca + cb) / 2) * g.cell, z: -(g.y0 + ((ra + rb) / 2) * g.cell) },
+        };
+      });
   }
 }
 

@@ -9,7 +9,7 @@ import { bakeFarTier, bakeIsthmusBase, softenInPlace } from '../ui/map-base.ts';
 import { releaseSharedLayer, sharedStaticLayer } from '../ui/minimap-layer.ts';
 import { sceneToSpec } from '../world/coords.ts';
 import type { Vec2 } from '../world/vec.ts';
-import { DebugModeKey, LandCoverKey, ScreensKey, WorldDataKey } from './keys.ts';
+import { DebugModeKey, LandCoverKey, ScreensKey, SectorWorldsKey, WorldDataKey } from './keys.ts';
 
 /** UI tuning, not world data. */
 const DETAIL_M_PER_PX = MAP_TIERS.m0.metersPerPx;
@@ -45,6 +45,8 @@ export const worldMap: GamePlugin = {
     const screens = ctx.services.get(ScreensKey);
     const data = ctx.services.get(WorldDataKey);
     const debug = ctx.services.get(DebugModeKey);
+    // Sectors loaded next to Act 1: each draws its own detail layer (streets / blocks / buildings) over its rect.
+    const sectors = ctx.services.has(SectorWorldsKey) ? ctx.services.get(SectorWorldsKey) : [];
     const players = ctx.ecs.with('player');
     const bounds = { minX: 0, minY: 0, maxX: data.spec.bounds.width, maxY: data.spec.bounds.height };
 
@@ -70,6 +72,7 @@ export const worldMap: GamePlugin = {
       }
       // The M0 layer is freed with the sector: re-fetch it (rebuilt on demand) on every open.
       detail.layer = sharedStaticLayer(data, ctx.services.get(LandCoverKey));
+      detail.extras = sectors.map((w) => ({ rect: w.data.slice.rect, layer: sharedStaticLayer(w.data, ctx.services.get(LandCoverKey)) }));
       const layer = detail;
       // Every listener below uses this signal: one abort() removes them all.
       const listeners = new AbortController();
@@ -288,6 +291,7 @@ export const worldMap: GamePlugin = {
         detail = undefined;
       }
       releaseSharedLayer(data);
+      for (const w of sectors) releaseSharedLayer(w.data);
       disposeMapScratch();
     });
 

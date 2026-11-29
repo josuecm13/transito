@@ -9,7 +9,7 @@ import { DISTRICT_STYLES, type DistrictItem, type DistrictParams } from './proc/
 import type { LakeParams } from './proc/lake.ts';
 import type { Octaves } from './proc/noise.ts';
 import type { ReliefParams, UpliftZone } from './proc/relief.ts';
-import type { RoadParams, RouteSpec } from './proc/roads.ts';
+import type { CoastSetback, RoadParams, RouteSpec } from './proc/roads.ts';
 import type { GrowthParams, SuitabilityParams } from './proc/settlements.ts';
 import type { TransitLineSpec, TransitParams } from './proc/transit.ts';
 import type { LandmarkRule } from './proc/landmarks.ts';
@@ -93,6 +93,8 @@ export interface FrontageLots {
   coverage: number;
   /** Share of 2-storey buildings among 1- and 2-storey ones (0–1). */
   twoStoreyShare: number;
+  /** Optional integer levels range [min, max] drawn uniformly per lot (midrise); absent = 1 or 2 storeys by `two_storey_share`. */
+  levels?: [number, number];
   /** m per storey: always `scale.storey` (one source; the yaml block has no level_height). */
   levelHeight: number;
   /** Informal-settlement jitter: rotation ± degrees, offset ± metres (along / inward). */
@@ -258,7 +260,7 @@ export interface ProceduralSpec {
   rivers: RiverParams;
   canal: CanalParams;
   airport: AirportParams;
-  roads: Omit<RoadParams, 'routes'> & { stops: Record<string, Vec2>; routes: ProcRoute[] };
+  roads: Omit<RoadParams, 'routes' | 'coastSetback'> & { coastSetback?: CoastSetback } & { stops: Record<string, Vec2>; routes: ProcRoute[] };
   suitability: SuitabilityParams;
   /** `airportBuffer` (m): no town builds within this distance of the airfield. */
   towns: Omit<GrowthParams, 'towns' | 'separation'> & { separation: number; airportBuffer: number; items: ProcTown[] };
@@ -394,11 +396,18 @@ function parseSpread(r: Reader, v: unknown, path: string, minMedian: number): Sp
 }
 
 const FRONTAGE_LOTS_KEYS = ['width', 'depth', 'front_setback', 'side_gap', 'coverage', 'two_storey_share', 'jitter'] as const;
+const FRONTAGE_LOTS_OPTIONAL = ['levels'] as const;
 
 function parseFrontageLots(r: Reader, v: unknown, path: string, storey: number): FrontageLots | undefined {
   const o = r.obj(v, path);
   if (!o) return undefined;
-  r.exact(o, FRONTAGE_LOTS_KEYS, path);
+  r.exact(o, [...FRONTAGE_LOTS_KEYS, ...FRONTAGE_LOTS_OPTIONAL], path);
+  let levels: [number, number] | undefined;
+  if (o.levels !== undefined) {
+    const l = o.levels;
+    if (Array.isArray(l) && l.length === 2 && Number.isInteger(l[0]) && Number.isInteger(l[1]) && (l[0] as number) >= 1 && (l[0] as number) <= (l[1] as number)) levels = [l[0] as number, l[1] as number];
+    else r.problems.push(`${path}.levels: expected [min, max] integers with 1 <= min <= max`);
+  }
   const unit = (key: string): number => {
     const x = r.num(o, key, path);
     if (!(x >= 0 && x <= 1)) r.problems.push(`${path}.${key}: must be in [0, 1]`);
@@ -416,7 +425,43 @@ function parseFrontageLots(r: Reader, v: unknown, path: string, storey: number):
     twoStoreyShare: unit('two_storey_share'),
     levelHeight: storey,
     jitter,
+    ...(levels ? { levels } : {}),
   };
+}
+
+const FILL_KEYS = ['method', 'lot', 'footprint', 'height', 'setback', 'fill', 'angle', 'frontage_lots', 'provisional', 'note'] as const;
+
+/**
+ * Building fill of one district: `blockout.districts.<id>` in world.yaml (formal districts) or the `fill`
+ * block of a section profile. One parser, one set of rules (ranges included) for both homes.
+ */
+function parseFill(r: Reader, o: Obj, path: string, storey: number): BlockoutDistrict {
+  const method = o.method ?? 'parcels';
+  if (method !== 'parcels' && method !== 'frontage-lots') r.problems.push(`${path}.method: expected "parcels" or "frontage-lots"`);
+  const lot = r.num(o, 'lot', path);
+  const footprint = r.pair(o.footprint, `${path}.footprint`);
+  const height = r.pair(o.height, `${path}.height`);
+  const setback = r.num(o, 'setback', path);
+  const fill = r.num(o, 'fill', path);
+  const angle = r.num(o, 'angle', path);
+  if (isNum(lot) && !(lot > 0)) r.problems.push(`${path}.lot: must be > 0`);
+  if (isNum(footprint[0]) && !(footprint[0] > 0 && footprint[0] <= footprint[1])) r.problems.push(`${path}.footprint: expected 0 < min <= max`);
+  if (isNum(footprint[1]) && isNum(lot) && !(footprint[1] < lot)) r.problems.push(`${path}.footprint: max ${footprint[1]} must be < lot ${lot}`);
+  if (isNum(height[0]) && !(height[0] > 0 && height[0] <= height[1])) r.problems.push(`${path}.height: expected 0 < min <= max`);
+  if (isNum(setback) && setback < 0) r.problems.push(`${path}.setback: must be >= 0`);
+  if (isNum(fill) && !(fill >= 0 && fill <= 1)) r.problems.push(`${path}.fill: must be in [0, 1]`);
+  const district: BlockoutDistrict = {
+    lot,
+    footprint,
+    height,
+    setback,
+    fill,
+    angle,
+    method: method === 'frontage-lots' ? 'frontage-lots' : 'parcels',
+  };
+  if (method === 'frontage-lots') district.frontageLots = parseFrontageLots(r, o.frontage_lots, `${path}.frontage_lots`, storey);
+  else if (o.frontage_lots !== undefined) r.problems.push(`${path}.frontage_lots: only valid with method "frontage-lots"`);
+  return district;
 }
 
 export function parseWorldSpec(rawYaml: string): WorldSpec {
@@ -604,19 +649,7 @@ export function parseWorldSpec(rawYaml: string): WorldSpec {
         if (!districtIds.has(id)) r.problems.push(`${path}: unknown district "${id}"`);
         const o = r.obj(raw, path);
         if (!o) continue;
-        const method = o.method ?? 'parcels';
-        if (method !== 'parcels' && method !== 'frontage-lots') r.problems.push(`${path}.method: expected "parcels" or "frontage-lots"`);
-        const district: BlockoutDistrict = {
-          lot: r.num(o, 'lot', path),
-          footprint: r.pair(o.footprint, `${path}.footprint`),
-          height: r.pair(o.height, `${path}.height`),
-          setback: r.num(o, 'setback', path),
-          fill: r.num(o, 'fill', path),
-          angle: r.num(o, 'angle', path),
-          method: method === 'frontage-lots' ? 'frontage-lots' : 'parcels',
-        };
-        if (method === 'frontage-lots') district.frontageLots = parseFrontageLots(r, o.frontage_lots, `${path}.frontage_lots`, scale.storey);
-        else if (o.frontage_lots !== undefined) r.problems.push(`${path}.frontage_lots: only valid with method "frontage-lots"`);
+        const district = parseFill(r, o, path, scale.storey);
         blockout.districts[id] = district;
       }
     }
@@ -1715,7 +1748,7 @@ function parseProcAirport(P: ProcReader, raw: unknown, path: string): AirportPar
 const ROUTE_KINDS: readonly RouteSpec['kind'][] = ['highway', 'road', 'rail'];
 
 function parseProcRoads(P: ProcReader, raw: unknown, path: string): ProceduralSpec['roads'] {
-  const o = P.sec(raw, path, ['grade', 'bridge', 'sea_bridge', 'canal_bridge', 'reuse', 'stops', 'routes']) ?? {};
+  const o = P.sec(raw, path, ['grade', 'bridge', 'sea_bridge', 'canal_bridge', 'reuse', 'stops', 'routes'], ['coast_setback']) ?? {};
   const gp = `${path}.grade`;
   const g = P.sec(o.grade, gp, ROUTE_KINDS) ?? {};
   const grade = Object.fromEntries(
@@ -1735,7 +1768,24 @@ function parseProcRoads(P: ProcReader, raw: unknown, path: string): ProceduralSp
     return [{ id: P.r.str(ro, 'id', p), kind, stops: P.refs(ro.stops, `${p}.stops`, stops, 2) }];
   });
   P.unique(routes.map((rt) => rt.id), `${path}.routes`);
+  let coastSetback: CoastSetback | undefined;
+  if (o.coast_setback !== undefined) {
+    const cp = `${path}.coast_setback`;
+    const c = P.sec(o.coast_setback, cp, ['routes', 'distance', 'weight', 'exempt']);
+    if (c) {
+      const ep = `${cp}.exempt`;
+      const e = P.sec(c.exempt, ep, ['from', 'to', 'fade']);
+      const ids = Array.isArray(c.routes) ? c.routes.map(String) : [];
+      if (!Array.isArray(c.routes) || ids.length === 0) P.r.problems.push(`${cp}.routes: expected a non-empty list of route ids`);
+      for (const id of ids) if (!routes.some((rt) => rt.id === id)) P.r.problems.push(`${cp}.routes: unknown route "${id}"`);
+      const from = e ? P.at(e.from, `${ep}.from`) : { x: 0, y: 0 };
+      const to = e ? P.at(e.to, `${ep}.to`) : { x: 0, y: 0 };
+      if (e && !(from.x < to.x && from.y < to.y)) P.r.problems.push(`${ep}: expected from < to on both axes`);
+      coastSetback = { routes: ids, distance: P.num(c, 'distance', cp, 'pos'), weight: P.num(c, 'weight', cp, 'pos'), exempt: { min: from, max: to, fade: e ? P.num(e, 'fade', ep, 'pos') : 1 } };
+    }
+  }
   return {
+    ...(coastSetback ? { coastSetback } : {}),
     grade,
     bridge: P.num(o, 'bridge', path, 'pos'),
     seaBridge: P.num(o, 'sea_bridge', path, 'pos'),
@@ -1914,9 +1964,18 @@ export interface SectionProfile {
   network: Obj;
   blocks: Obj;
   range: Record<string, { min: number; max: number; fragments: string[] }>;
+  /** Building fill of the section (the shape of a `blockout.districts` entry, snake_case keys), validated by parseFill. */
+  fill: Obj;
+  /** Optional blocks the future generator reads (validated by parseExtraBlocks). Each carries `provenance`. */
+  avenues?: Obj;
+  parks?: Obj;
+  elevation?: Obj;
+  towers?: Obj;
+  roundabouts?: Obj;
+  bridges?: Obj;
 }
 
-const PROFILE_TOP = ['id', 'district', 'provenance', 'boundary', 'ports', 'network', 'blocks', 'range'] as const;
+const PROFILE_TOP = ['id', 'district', 'provenance', 'boundary', 'ports', 'network', 'blocks', 'range', 'fill'] as const;
 const NETWORK_PERCENTILES = ['segment_length_m', 'min_junction_angle_deg'] as const;
 const BLOCK_PERCENTILES = ['area_m2', 'elongation', 'sides', 'corner_angle_deg'] as const;
 
@@ -1930,6 +1989,8 @@ function checkNumbers(v: unknown, path: string, out: string[]): void {
     for (const [k, x] of Object.entries(v)) checkNumbers(x, `${path}.${k}`, out);
   }
 }
+
+const readRange = (v: unknown): [number, number] => (Array.isArray(v) && v.length === 2 && isNum(v[0]) && isNum(v[1]) ? [v[0], v[1]] : [NaN, NaN]);
 
 /** Parses and validates one section profile. Returns the problems (empty = valid) and the profile when valid. */
 export function parseSectionProfile(text: string, spec: WorldSpec): { profile?: SectionProfile; problems: string[] } {
@@ -1945,7 +2006,7 @@ export function parseSectionProfile(text: string, spec: WorldSpec): { profile?: 
   const P = (m: string): void => void problems.push(`${at}.${m}`);
 
   for (const k of PROFILE_TOP) if (doc[k] === undefined) P(`${k}: required field missing`);
-  checkNumbers(doc, at, problems);
+  checkNumbers({ ...doc, fill: undefined }, at, problems); // `fill` has its own rules (angle may be negative)
 
   if (doc.id !== undefined && (typeof doc.id !== 'string' || doc.id === '')) P('id: expected a non-empty string');
   if (doc.district !== undefined) {
@@ -1961,6 +2022,12 @@ export function parseSectionProfile(text: string, spec: WorldSpec): { profile?: 
       P(`${path}: expected p10 <= p50 <= p90`);
     }
   };
+
+  if (isObj(doc.provenance) && doc.provenance.kind !== undefined) {
+    const k = doc.provenance.kind;
+    if (typeof k !== 'string' || !(PROVENANCE_KINDS as readonly string[]).includes(k)) P(`provenance.kind: expected ${PROVENANCE_KINDS.join(', ')}`);
+    else if (k !== 'measured' && (typeof doc.provenance.note !== 'string' || doc.provenance.note === '')) P(`provenance.note: required when provenance.kind is ${k}`);
+  }
 
   const boundary = doc.boundary;
   if (isObj(boundary)) {
@@ -2027,7 +2094,237 @@ export function parseSectionProfile(text: string, spec: WorldSpec): { profile?: 
     }
   }
 
+  if (isObj(doc.fill)) {
+    const fr = new Reader();
+    const fo = doc.fill;
+    fr.exact(fo, FILL_KEYS, 'fill');
+    parseFill(fr, fo, 'fill', spec.scale.storey);
+    const sr = isNum(spec.scale.storey) ? storeyRange(readRange(fo.height), spec.scale.storey) : null;
+    if (isNum(spec.scale.storey) && Array.isArray(fo.height) && fo.height.length === 2 && fo.height.every(isNum) && !sr) {
+      fr.problems.push(`fill.height: [${fo.height.join(', ')}] holds no whole ${spec.scale.storey} m storey (scale.storey)`);
+    }
+    if (fo.provisional !== undefined && typeof fo.provisional !== 'boolean') fr.problems.push('fill.provisional: expected true or false');
+    if (fo.note !== undefined && (typeof fo.note !== 'string' || fo.note === '')) fr.problems.push('fill.note: expected a non-empty string');
+    if (fo.provisional === true && typeof fo.note !== 'string') fr.problems.push('fill.note: required when fill.provisional is true');
+    for (const m of fr.problems) P(m);
+  } else if (doc.fill !== undefined) {
+    P('fill: expected an object');
+  }
+
+  parseExtraBlocks(doc, spec, P);
+
   return problems.length > 0 ? { problems } : { profile: doc as unknown as SectionProfile, problems };
+}
+
+// ---- Optional blocks (avenues, parks, elevation, towers, roundabouts, bridges) ----------------------
+
+const PROVENANCE_KINDS = ['measured', 'derived', 'authored'] as const;
+/** Smallest sample for which a measured block may omit `small_n_flag: true`. */
+const SMALL_N = 20;
+/** A `source` names only a sample label (lower-case id parts joined by " + "): no coordinate, no street name. */
+const SOURCE_LABEL = /^[a-z0-9]+(-[a-z0-9]+)*( \+ [a-z0-9]+(-[a-z0-9]+)*)*$/;
+const SOURCE_DENIED = /avenida|calle|balboa|carpio|boulevard/;
+const TOWERS_NOTE = 'research notes 2026-11-27 + weak measured direction (n=8)';
+
+function parseExtraBlocks(doc: Obj, spec: WorldSpec, P: (m: string) => void): void {
+  const unknown = (o: Obj, allowed: readonly string[], path: string): void => {
+    for (const k of Object.keys(o)) if (!allowed.includes(k)) P(`${path}.${k}: unknown key`);
+  };
+  const pctOf = (o: unknown, path: string, keys: readonly string[] = ['p10', 'p50', 'p90', 'n']): void => {
+    if (!isObj(o)) return void P(`${path}: required quantity missing`);
+    unknown(o, [...keys, 'small_n_flag'], path);
+    for (const k of keys) if (!isNum(o[k])) P(`${path}.${k}: expected a number`);
+    const vals = keys.filter((k) => k !== 'n').map((k) => o[k]);
+    if (vals.every(isNum) && vals.some((v, i) => i > 0 && (v as number) < (vals[i - 1] as number))) P(`${path}: expected ${keys.filter((k) => k !== 'n').join(' <= ')}`);
+    flagSmall(o, path);
+  };
+  const flagSmall = (o: Obj, path: string): void => {
+    if (o.small_n_flag !== undefined && typeof o.small_n_flag !== 'boolean') P(`${path}.small_n_flag: expected true or false`);
+    if (isNum(o.n) && o.n < SMALL_N && o.small_n_flag !== true) P(`${path}.small_n_flag: n=${o.n} is below ${SMALL_N}, expected small_n_flag: true`);
+  };
+  const share = (o: Obj, k: string, path: string, required: boolean): void => {
+    if (o[k] === undefined) return required ? P(`${path}.${k}: required field missing`) : undefined;
+    if (!isNum(o[k]) || o[k] > 1) P(`${path}.${k}: expected a number in [0, 1]`);
+  };
+  const band = (v: unknown, path: string): void => {
+    const [a, b] = readRange(v);
+    if (!(a > 0 && a <= b)) P(`${path}: expected [min, max] with 0 < min <= max`);
+  };
+  const source = (o: Obj, path: string): void => {
+    if (typeof o.source !== 'string' || !SOURCE_LABEL.test(o.source) || SOURCE_DENIED.test(o.source)) {
+      P(`${path}.source: expected sample labels only (lower-case ids joined by " + "), never a coordinate or a street name`);
+    }
+  };
+  /** provenance / n / source / note rules shared by every block. Returns the kind. */
+  const head = (o: Obj, path: string, kinds: readonly string[]): string | undefined => {
+    const kind = o.provenance;
+    if (typeof kind !== 'string' || !kinds.includes(kind)) {
+      P(`${path}.provenance: expected ${kinds.join(' or ')}`);
+      return undefined;
+    }
+    if (o.note !== undefined && (typeof o.note !== 'string' || o.note === '')) P(`${path}.note: expected a non-empty string`);
+    if (kind === 'measured') {
+      if (!isNum(o.n) || !Number.isInteger(o.n) || o.n < 1) P(`${path}.n: required for provenance measured (integer >= 1)`);
+      source(o, path);
+      flagSmall(o, path);
+    } else {
+      if (o.n !== undefined) P(`${path}.n: only for provenance measured`);
+      if (typeof o.note !== 'string' || o.note === '') P(`${path}.note: required for provenance ${kind}`);
+      if (kind === 'derived') source(o, path);
+      else if (o.source !== undefined) source(o, path);
+    }
+    return kind;
+  };
+  const classes = ['avenue', ...Object.keys(spec.streetStyles.hierarchy)];
+  const present = (k: string): Obj | undefined => {
+    const v = doc[k];
+    if (v === undefined) return undefined;
+    if (isObj(v)) return v;
+    P(`${k}: expected an object`);
+    return undefined;
+  };
+
+  const av = present('avenues');
+  if (av) {
+    const path = 'avenues';
+    unknown(av, ['provenance', 'n', 'small_n_flag', 'source', 'note', 'share_of_street_length', 'spacing_m', 'lanes_per_carriageway', 'carriageway_width_m', 'dual_carriageway_share', 'parallel_to_coast_share'], path);
+    head(av, path, PROVENANCE_KINDS);
+    share(av, 'share_of_street_length', path, true);
+    if (av.spacing_m !== undefined) pctOf(av.spacing_m, `${path}.spacing_m`);
+    if (av.spacing_m !== undefined && av.lanes_per_carriageway === undefined) P(`${path}.lanes_per_carriageway: required when spacing_m is given (the layer needs both); omit spacing_m to lay no avenue layer`);
+    if (av.lanes_per_carriageway !== undefined) {
+      const l = av.lanes_per_carriageway;
+      if (!isObj(l) || Object.keys(l).length === 0) P(`${path}.lanes_per_carriageway: expected a non-empty {lane count: share} mapping`);
+      else {
+        let sum = 0;
+        for (const [k, v] of Object.entries(l)) {
+          if (!/^[1-9]$/.test(k)) P(`${path}.lanes_per_carriageway.${k}: lane count must be an integer 1-9`);
+          if (!isNum(v) || v > 1) P(`${path}.lanes_per_carriageway.${k}: expected a share in [0, 1]`);
+          else sum += v;
+        }
+        if (Math.abs(sum - 1) > 0.02) P(`${path}.lanes_per_carriageway: shares sum to ${sum.toFixed(3)}, expected 1 (+-0.02)`);
+      }
+    }
+    if (av.carriageway_width_m !== undefined) {
+      const w = av.carriageway_width_m;
+      if (!isObj(w)) P(`${path}.carriageway_width_m: expected {min, max}`);
+      else {
+        unknown(w, ['min', 'max'], `${path}.carriageway_width_m`);
+        band([w.min, w.max], `${path}.carriageway_width_m`);
+      }
+    }
+    share(av, 'dual_carriageway_share', path, false);
+    share(av, 'parallel_to_coast_share', path, false);
+  }
+
+  const pk = present('parks');
+  if (pk) {
+    const path = 'parks';
+    unknown(pk, ['provenance', 'n', 'small_n_flag', 'source', 'note', 'green_share', 'feature_area_m2'], path);
+    head(pk, path, PROVENANCE_KINDS);
+    share(pk, 'green_share', path, true);
+    if (pk.feature_area_m2 !== undefined) pctOf(pk.feature_area_m2, `${path}.feature_area_m2`);
+  }
+
+  const el = present('elevation');
+  if (el) {
+    const path = 'elevation';
+    unknown(el, ['provenance', 'n', 'small_n_flag', 'source', 'note', 'height_m', 'slope_percent', 'street_grade_percent', 'steep_zone'], path);
+    head(el, path, PROVENANCE_KINDS);
+    const quantities = (o: Obj, p: string): void => {
+      pctOf(o.height_m, `${p}.height_m`);
+      pctOf(o.slope_percent, `${p}.slope_percent`);
+      pctOf(o.street_grade_percent, `${p}.street_grade_percent`, ['p50', 'p90', 'n']);
+    };
+    quantities(el, path);
+    if (el.steep_zone !== undefined) {
+      const z = el.steep_zone;
+      if (!isObj(z)) P(`${path}.steep_zone: expected an object`);
+      else {
+        const zp = `${path}.steep_zone`;
+        unknown(z, ['source', 'n', 'small_n_flag', 'note', 'height_m', 'slope_percent', 'street_grade_percent'], zp);
+        source(z, zp);
+        if (!isNum(z.n) || !Number.isInteger(z.n) || z.n < 1) P(`${zp}.n: expected an integer >= 1`);
+        flagSmall(z, zp);
+        quantities(z, zp);
+      }
+    }
+  }
+
+  const tw = present('towers');
+  if (tw) {
+    const path = 'towers';
+    unknown(tw, ['provenance', 'note', 'share_of_buildings', 'height_m', 'footprint_m2', 'placement', 'measured_direction'], path);
+    head(tw, path, ['authored']);
+    if (typeof tw.note === 'string' && !tw.note.includes(TOWERS_NOTE)) P(`${path}.note: must cite "${TOWERS_NOTE}"`);
+    share(tw, 'share_of_buildings', path, true);
+    band(tw.height_m, `${path}.height_m`);
+    const hr = readRange(tw.height_m);
+    if (isNum(spec.scale.storey) && hr[0] > 0 && hr[0] <= hr[1] && !storeyRange(hr, spec.scale.storey)) P(`${path}.height_m: [${hr.join(', ')}] holds no whole ${spec.scale.storey} m storey (scale.storey)`);
+    // A tower must stand above the fabric it is set in: its shortest tier is taller than the tallest building of the section's own fill.
+    const fillH = isObj(doc.fill) ? readRange(doc.fill.height) : [NaN, NaN];
+    if (Number.isFinite(fillH[1]) && hr[0] <= (fillH[1] as number)) P(`${path}.height_m: the lowest tower (${hr[0]} m) must be taller than the tallest building of the fill (${fillH[1]} m)`);
+    band(tw.footprint_m2, `${path}.footprint_m2`);
+    const pl = tw.placement;
+    if (!isObj(pl)) P(`${path}.placement: required object`);
+    else {
+      const pp = `${path}.placement`;
+      unknown(pl, ['distance_to_avenue_m', 'distance_to_coast_m', 'min_spacing_m', 'cluster', 'shore', 'pocket_depth_m', 'aspect'], pp);
+      for (const k of ['distance_to_avenue_m', 'distance_to_coast_m']) {
+        const [a, b] = readRange(pl[k]);
+        if (!(a >= 0 && a <= b)) P(`${pp}.${k}: expected [min, max] with 0 <= min <= max`);
+      }
+      if (!isNum(pl.min_spacing_m) || !(pl.min_spacing_m > 0)) P(`${pp}.min_spacing_m: expected a number > 0`);
+      if (pl.cluster !== 'coast-avenue-band') P(`${pp}.cluster: expected "coast-avenue-band"`);
+      // Optional, read by the tower placer (section/towers.ts): which shore the row follows, and the footprint's long / short side ratio.
+      if (pl.shore !== undefined && pl.shore !== 'coast' && pl.shore !== 'concave') P(`${pp}.shore: expected "coast" (every sea-facing stretch of the outline) or "concave" (bays only)`);
+      if (pl.shore === 'concave' && (!isNum(pl.pocket_depth_m) || !(pl.pocket_depth_m > 0))) P(`${pp}.pocket_depth_m: a concave shore needs the smallest bay depth (m) that counts as a bay, a number > 0`);
+      if (pl.shore !== 'concave' && pl.pocket_depth_m !== undefined) P(`${pp}.pocket_depth_m: only read with shore "concave"`);
+      if (pl.aspect !== undefined) {
+        const [a, b] = readRange(pl.aspect);
+        if (!(a >= 1 && a <= b)) P(`${pp}.aspect: expected [min, max] with 1 <= min <= max (long side / short side of the footprint)`);
+      }
+    }
+    if (tw.measured_direction !== undefined) {
+      const m = tw.measured_direction;
+      if (!isObj(m)) P(`${path}.measured_direction: expected an object`);
+      else {
+        const mp = `${path}.measured_direction`;
+        unknown(m, ['source', 'n', 'small_n_flag', 'distance_to_avenue_m', 'distance_to_coast_m', 'footprint_m2'], mp);
+        source(m, mp);
+        if (!isNum(m.n) || !Number.isInteger(m.n) || m.n < 1) P(`${mp}.n: expected an integer >= 1`);
+        flagSmall(m, mp);
+        for (const k of ['distance_to_avenue_m', 'distance_to_coast_m', 'footprint_m2']) pctOf(m[k], `${mp}.${k}`);
+      }
+    }
+  }
+
+  const rb = present('roundabouts');
+  if (rb) {
+    const path = 'roundabouts';
+    unknown(rb, ['provenance', 'note', 'per_km2', 'island_radius_m', 'junction_classes'], path);
+    head(rb, path, ['authored']);
+    if (!isNum(rb.per_km2)) P(`${path}.per_km2: expected a number`);
+    band(rb.island_radius_m, `${path}.island_radius_m`);
+    const jc = rb.junction_classes;
+    if (!Array.isArray(jc) || jc.length === 0) P(`${path}.junction_classes: expected a non-empty list of [class, class] pairs`);
+    else {
+      jc.forEach((pair, i) => {
+        if (!Array.isArray(pair) || pair.length !== 2 || !pair.every((c) => typeof c === 'string' && classes.includes(c))) {
+          P(`${path}.junction_classes[${i}]: expected a pair of ${classes.join(', ')}`);
+        }
+      });
+    }
+  }
+
+  const br = present('bridges');
+  if (br) {
+    const path = 'bridges';
+    unknown(br, ['provenance', 'note', 'span_m', 'clearance_m'], path);
+    head(br, path, ['authored']);
+    band(br.span_m, `${path}.span_m`);
+    band(br.clearance_m, `${path}.clearance_m`);
+  }
 }
 
 /**
@@ -2047,9 +2344,37 @@ export function loadSectionProfiles(spec: WorldSpec, read: (path: string) => str
     }
   }
   const profiled = new Set(Object.values(out).map((p) => p.district));
+  const byDistrict = new Map<string, string>();
+  for (const p of Object.values(out)) {
+    const other = byDistrict.get(p.district);
+    if (other !== undefined) problems.push(`section_profiles: profiles ${other} and ${p.id} both name district "${p.district}": a district has one section profile`);
+    else byDistrict.set(p.district, p.id);
+  }
+  for (const p of Object.values(out)) {
+    if (spec.blockout.districts[p.district] !== undefined) {
+      problems.push(`blockout.districts.${p.district}: the district has a section profile (${p.id}), whose fill block is its only source: remove the blockout entry`);
+    }
+  }
   for (const [id, st] of Object.entries(spec.streetStyles.districts)) {
     if (st.style === 'section' && !profiled.has(id)) problems.push(`street_styles.districts.${id}: style: section needs a section profile whose district is "${id}" (section_profiles:)`);
   }
   if (problems.length > 0) throw new WorldSpecError(problems);
   return out;
+}
+
+/**
+ * The spec with each profiled district's building fill (the profile's `fill` block) as its
+ * `blockout.districts` entry, so deriveCity / isCityBlock read one place. Takes the profiles of
+ * loadSectionProfiles (already validated, and already checked against a duplicate blockout entry).
+ */
+export function withSectionFill(spec: WorldSpec, profiles: Record<string, SectionProfile>): WorldSpec {
+  const districts = { ...spec.blockout.districts };
+  for (const p of Object.values(profiles)) {
+    const r = new Reader();
+    const fill = parseFill(r, p.fill, `${p.id}.fill`, spec.scale.storey);
+    if (r.problems.length > 0) throw new WorldSpecError(r.problems);
+    if (districts[p.district] !== undefined) throw new WorldSpecError([`blockout.districts.${p.district}: the district has a section profile (${p.id}), whose fill block is its only source: remove the blockout entry`]);
+    districts[p.district] = fill;
+  }
+  return { ...spec, blockout: { ...spec.blockout, districts } };
 }
