@@ -31,6 +31,10 @@ export const lampHeadScale = (n: number): number => (n > 0 ? LAMP_HEAD_SCALE * c
 export const GLOW_OPACITY = 0.45;
 export const glowOpacity = (n: number): number => (n > 0 ? GLOW_OPACITY * clamp01(n) : 0);
 
+/** Skyline glints (sim/skyline-glints.ts): deliberately faint, so a far tower reads as a few specks of light. */
+export const GLINT_OPACITY = 0.35;
+export const glintOpacity = (n: number): number => (n > 0 ? GLINT_OPACITY * clamp01(n) : 0);
+
 /** The car's two lamp meshes keep their day look (0.6) and burn brighter at night. */
 export const HEADLAMP_DAY = 0.6;
 export const HEADLAMP_NIGHT = 3;

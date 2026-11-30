@@ -1,7 +1,8 @@
 import type { GameContext, GamePlugin } from '../ecs/plugin.ts';
 import { ownSceneAdditions } from '../engine/dispose-object.ts';
 import { configureSurfaces, disposeSurfaces } from '../engine/surfaces.ts';
-import { lampsGroup } from '../engine/night-lights.ts';
+import { glintsGroup, lampsGroup } from '../engine/night-lights.ts';
+import { GLINT, planSkylineGlints } from '../sim/skyline-glints.ts';
 import { streetLamps } from '../sim/street-lamps.ts';
 import { pointInPolygon } from '../world/geometry.ts';
 import { parseTexturesFlag } from '../sim/launch-flags.ts';
@@ -317,6 +318,15 @@ export function buildScene(ctx: GameContext, data: WorldData, sector?: { id: str
   // Street lamps (night only, hidden by day): along the streets this build draws, on the sidewalk, on land, outside the rects a sector does not own.
   const lamps = streetLamps(drawnGraph).filter((p) => pointInPolygon(p, spec.land) && !(sector && insideAny(sector.cut.content, p)));
   scene.add(lampsGroup(lamps.map((p) => specToScene(p, heightAt(p.x, p.y))), sector ? `street-lamps:${sector.id}` : 'street-lamps'));
+  // Skyline glints (night only): a few unfogged lit windows on the 40 m+ towers, so a far tower still shows through the night fog.
+  const glints = planSkylineGlints(buildings, spec.scale.storey, (b) => terrain.footprintBase(b));
+  scene.add(
+    glintsGroup(
+      glints.map((g) => ({ ...specToScene({ x: g.x, y: g.y }, g.elevation), yaw: Math.atan2(g.nx, -g.ny), brightness: g.brightness, cool: g.cool })),
+      GLINT,
+      sector ? `skyline-glints:${sector.id}` : 'skyline-glints',
+    ),
+  );
   const tris = (ground.geometry.index?.count ?? 0) / 3;
   console.log(`[world-view${sector ? `:${sector.id}` : ''}] ground triangles=${tris} buildings=${buildings.length} built in ${(performance.now() - t0).toFixed(0)} ms`);
 

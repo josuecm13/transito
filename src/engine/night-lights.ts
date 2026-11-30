@@ -11,10 +11,10 @@
  * lamp geometries belong to their meshes. `disposeNightResources()` (game stop) releases the materials.
  */
 import {
-  CircleGeometry, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, Material, Matrix4, Mesh, MeshBasicMaterial,
-  MeshStandardMaterial, AdditiveBlending, Object3D, Scene, SpotLight, type BufferGeometry,
+  CircleGeometry, Color, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, Material, Matrix4, Mesh, MeshBasicMaterial,
+  MeshStandardMaterial, AdditiveBlending, Object3D, PlaneGeometry, Quaternion, Scene, SpotLight, Vector3, type BufferGeometry,
 } from 'three/webgpu';
-import { glowOpacity, headlampEmissive, headlightIntensity, lampHeadScale, nightVisible, windowEmissiveIntensity } from '../sim/night.ts';
+import { glintOpacity, glowOpacity, headlampEmissive, headlightIntensity, lampHeadScale, nightVisible, windowEmissiveIntensity } from '../sim/night.ts';
 import { currentNight, setCurrentNight } from './night-level.ts';
 import { surfaces } from './surfaces.ts';
 
@@ -26,7 +26,7 @@ export const GLOW_RADIUS = 7;
 const GLOW_LIFT = 0.35;
 const HEAD_COLOR = 0xffd9a0;
 
-interface LampMaterials { head: MeshBasicMaterial; glow: MeshBasicMaterial }
+interface LampMaterials { head: MeshBasicMaterial; glow: MeshBasicMaterial; glint: MeshBasicMaterial }
 let shared: LampMaterials | undefined;
 
 function lampMaterials(): LampMaterials {
@@ -35,9 +35,16 @@ function lampMaterials(): LampMaterials {
   head.name = 'night:lamp-head';
   const glow = new MeshBasicMaterial({ color: 0xffffff, vertexColors: true, transparent: true, blending: AdditiveBlending, depthWrite: false, opacity: 0 });
   glow.name = 'night:lamp-glow';
+  // Tower glints: no fog (they are meant to pierce it), additive and dim, pulled toward the camera so they never z-fight the wall.
+  const glint = new MeshBasicMaterial({ color: 0xffffff, fog: false, transparent: true, blending: AdditiveBlending, depthWrite: false, opacity: 0 });
+  glint.polygonOffset = true;
+  glint.polygonOffsetFactor = -4;
+  glint.polygonOffsetUnits = -4;
+  glint.name = 'night:glint';
   head.userData.shared = true;
   glow.userData.shared = true;
-  shared = { head, glow };
+  glint.userData.shared = true;
+  shared = { head, glow, glint };
   setSharedLevel(shared, currentNight());
   return shared;
 }
@@ -45,6 +52,7 @@ function lampMaterials(): LampMaterials {
 function setSharedLevel(m: LampMaterials, n: number): void {
   m.head.color.set(HEAD_COLOR).multiplyScalar(lampHeadScale(n));
   m.glow.opacity = glowOpacity(n);
+  m.glint.opacity = glintOpacity(n);
 }
 
 /** Marks `obj` as night-only of `kind` and puts it in the state the scene shows now. */
@@ -84,6 +92,7 @@ export function disposeNightResources(): void {
   if (shared) {
     shared.head.dispose();
     shared.glow.dispose();
+    shared.glint.dispose();
     shared = undefined;
   }
   applied = -1;
@@ -123,6 +132,36 @@ export function lampsGroup(points: readonly { x: number; y: number; z: number }[
     heads.instanceMatrix.needsUpdate = true;
     glows.instanceMatrix.needsUpdate = true;
     group.add(heads, glows);
+  }
+  return tagNight(group, 'lamps');
+}
+
+const GLINT_WARM = new Color(0xffc25a);
+const GLINT_COOL = new Color(0xbcd8ff);
+
+/**
+ * Skyline glints at `points` (scene space: position of the window centre, `yaw` turns the quad's +Z to the wall's outward normal):
+ * ONE InstancedMesh of small quads in a Group tagged 'lamps' (hidden by day). Not fogged and dim: see sim/skyline-glints.ts.
+ */
+export function glintsGroup(points: readonly { x: number; y: number; z: number; yaw: number; brightness: number; cool: boolean }[], size: { width: number; height: number }, name = 'skyline-glints'): Group {
+  const group = new Group();
+  group.name = name;
+  if (points.length > 0) {
+    const mesh = new InstancedMesh(new PlaneGeometry(size.width, size.height), lampMaterials().glint, points.length);
+    mesh.name = `${name}:quads`;
+    mesh.renderOrder = 1;
+    const m = new Matrix4();
+    const q = new Quaternion();
+    const up = new Vector3(0, 1, 0);
+    const c = new Color();
+    points.forEach((p, i) => {
+      m.compose(new Vector3(p.x, p.y, p.z), q.setFromAxisAngle(up, p.yaw), new Vector3(1, 1, 1));
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, c.copy(p.cool ? GLINT_COOL : GLINT_WARM).multiplyScalar(p.brightness));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    group.add(mesh);
   }
   return tagNight(group, 'lamps');
 }

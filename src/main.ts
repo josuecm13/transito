@@ -16,6 +16,7 @@ import { timeOfDay } from './plugins/time-of-day.ts';
 import { worldMap } from './plugins/world-map.ts';
 import { debugMode } from './plugins/debug-mode.ts';
 import { debugHud } from './plugins/debug-hud.ts';
+import { trafficSignals } from './plugins/traffic-signals.ts';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const ui = document.getElementById('ui') as HTMLElement;
@@ -40,6 +41,7 @@ await createGame({
     pauseMenu,
     worldMap,
     debugMode,
-    debugHud
+    debugHud,
+    trafficSignals
   ],
 });
