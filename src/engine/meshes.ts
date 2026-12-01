@@ -424,7 +424,7 @@ export function hipRoof(width: number, height: number, depth: number): { verts: 
   // the faces, with their near-ridge vertices (a: low end of the ridge, b: high end)
   const raw: [number, number, number][][] = along
     ? [[c01, c11, b, a], [c10, c00, a, b], [c11, c10, b, b], [c00, c01, a, a]]
-    : [[c01, c11, b, b], [c10, c00, a, a], [c11, c10, b, a], [c00, c01, a, b]];
+    : [[c01, c11, b, b], [c10, c00, a, a], [c11, c10, a, b], [c00, c01, b, a]];
   return raw.map((verts) => {
     const [v0, v1, v2] = verts as [[number, number, number], [number, number, number], [number, number, number]];
     const ux = v1[0] - v0[0], uy = v1[1] - v0[1], uz = v1[2] - v0[2];

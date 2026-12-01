@@ -23,6 +23,11 @@ for (const [w, d] of [[12, 8], [8, 12], [10, 10]] as const) {
       const tri = sub(v2, v0).some((x) => Math.abs(x) > 1e-9) && sub(v2, v1).some((x) => Math.abs(x) > 1e-9) ? [v0, v1, v2] : [v0, v1, v3];
       const g = cross(sub(tri[1]!, tri[0]!), sub(tri[2]!, tri[0]!));
       assert.ok(dot(g, f.normal) > 0, 'winding matches the stored normal');
+      // the quad is drawn as triangles (0,1,2) and (0,2,3): BOTH must face the stored normal (a bow-tie quad flips one of them)
+      for (const t of [[v0, v1, v2], [v0, v2, v3]] as number[][][]) {
+        const gt = cross(sub(t[1]!, t[0]!), sub(t[2]!, t[0]!));
+        assert.ok(dot(gt, f.normal) >= -1e-9, 'every drawn triangle winds like the stored normal');
+      }
       // outward: the normal's horizontal part points away from the centre of the face
       const cx = (v0[0]! + v1[0]!) / 2, cz = (v0[2]! + v1[2]!) / 2;
       assert.ok(f.normal[0] * cx + f.normal[2] * cz > 0, 'horizontal part points away from the building centre');
