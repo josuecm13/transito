@@ -20,7 +20,9 @@ const graph = (nodes: [number, number][], edges: [number, number, Cls][]): Graph
 });
 // Avenue (east-west, 14 m wide) crossed by a local street (north-south, 8 m wide).
 const cross = graph([[0, 0], [50, 0], [0, 50], [-50, 0], [0, -50]], [[0, 1, 'avenue'], [0, 3, 'avenue'], [0, 2, 'local'], [0, 4, 'local']]);
-const placedCross = (): PlacedSignal[] => placeSignals(cross, spec);
+// The synthetic cross carries no route ids: class-pair mode (no `priority` section), as before the priority rule existed.
+const { priority: _priority, ...pairSpec } = spec;
+const placedCross = (): PlacedSignal[] => placeSignals(cross, pairSpec);
 
 test('one head per approach, each named after its plan group', () => {
   const heads = planSignalHeads(cross, placedCross(), spec);

@@ -49,6 +49,25 @@ Ciclo de una fase vehicular: green, yellow, all_red. De una peatonal: walk, clea
   cruces; debe fallar, no ignorarse).
 - Se coloca una entrada solo si el resultado tiene plan o cruce peatonal.
 
+## Prioridad y control (`priority`, `src/world/traffic-priority.ts`)
+
+Sección opcional de `signals.yaml`. Sin ella, las `rules` por par de clases colocan los semáforos como antes. Con ella,
+`classifyJunctions` decide el control de cada cruce y `placeSignals` solo da plan a los cruces con control `signal`.
+
+- **Raíces** (`roots`): ids de rutas de `world.yaml` (hoy `interamericana`, `transistmica`). Sus aristas llevan `routeId`; la
+  vía raíz siempre es la principal (`through`) y nunca recibe pare. Una ruta nueva se agrega a la lista, sin cambiar código.
+  Un componente de calles que ninguna raíz toca usa su clase más alta solo para medir saltos; no cuenta como raíz.
+- **Vía principal** de un cruce: el grupo que lleva una raíz; luego mayor clase, mayor demanda
+  (`demand.arrivals_per_min` sumada por brazo), menos saltos desde la raíz (BFS) y menor ángulo. Los demás brazos son la vía menor.
+- **Control**, el primero que cumple: `none` (ambos lados local o menor y la principal no es raíz); `signal` (principal avenida y
+  la menor >= `signal_min_class`, o >= `root_signal_min_class` si la principal es raíz); `all-way-stop` (clases iguales, la
+  principal no es raíz y la parte de demanda de la menor >= `all_way_ratio`); `yield` (un solo brazo menor, `yield_class_gap`
+  clases por debajo y demanda <= `yield_max_arm_demand`); `stop` en los demás casos.
+- Cada aproximación recibe `through | stop | yield | signal | free`. Cruce peatonal: solo en `signal` y `all-way-stop`,
+  según la regla de clases. Las señales de pare y ceda aún no se dibujan; los semáforos que sobreviven sí.
+- **Valores provisionales.** Vienen de la práctica de EE. UU. (propuesta MUTCD de pare en todos los sentidos, ~40 % de la vía menor),
+  no del Reglamento de Tránsito de Panamá (Decreto Ejecutivo 640 de 2006). Se ajustan con los conteos por mundo.
+
 ## Demanda y simulación headless (`src/sim/traffic-sim.ts`)
 
 Simulador sin render: colas abstractas (conteos), no autos en el mapa. Lo corre `npm run traffic:sim`.

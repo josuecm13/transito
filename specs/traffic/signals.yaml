@@ -44,6 +44,17 @@ rules:
   - { between: [collector, collector], plan: none, crosswalk: true }
   - { between: [local, local], plan: none, crosswalk: false }
 
+# Priority and control (README "Prioridad y control"). Roots are main roads (world.yaml route ids): always through. Elsewhere the
+# higher street class has priority; control follows class and demand. Numbers are placeholders from US practice (MUTCD multiway-stop
+# proposal: ~40 % minor share), NOT Panama's Reglamento de Tránsito (Decreto Ejecutivo 640 de 2006): tune them from the counts.
+priority:
+  roots: [interamericana, transistmica]
+  all_way_ratio: 0.4          # equal-class crossing, minor demand share >= this: all-way stop
+  signal_min_class: collector # signal only if the major road is an avenue and the minor one is at least this class...
+  root_signal_min_class: local # ...or, where the major road is a root, at least this class (the Interamericana is signalled down to local streets)
+  yield_class_gap: 1          # a single-arm minor road this many classes below the major one yields...
+  yield_max_arm_demand: 6     # ...when its arm's demand (veh/min) is at most this; otherwise it stops
+
 overrides: []
 # Example:
 #  - { at: [1200, 800], tolerance: 15, plan: cross_two_phase, crosswalk: false }

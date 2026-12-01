@@ -168,8 +168,10 @@ test('monitor unit: hand-made traces (correct gap passes, short gap and overlap 
   assert.deepEqual(m.violations().map((v) => v.time), [17, 19, 19, 20, 20, 20]);
 });
 
+// Class-pair mode (no `priority` section), as the synthetic graphs carry no route ids.
+const { priority: _priority, ...pairSpec } = spec;
 test('synthetic cross: avenue/local runs avenue_side; zebra is always walk with no vehicle queue', () => {
-  const sim = createTrafficSim({ graph: cross, spec });
+  const sim = createTrafficSim({ graph: cross, spec: pairSpec });
   const r = sim.run(300);
   assert.deepEqual(r.violations, []);
   assert.equal(r.metrics[0]!.plan, 'avenue_side');
@@ -177,7 +179,7 @@ test('synthetic cross: avenue/local runs avenue_side; zebra is always walk with 
   assert.equal(Object.keys(sim.snapshot().junctions[0]!.crosswalks).length, 4, 'one crosswalk per arm');
 
   const zebraGraph = graph([[0, 0], [50, 0], [0, 50], [-50, 0]], [[0, 1, 'collector'], [0, 2, 'collector'], [0, 3, 'collector']]);
-  const z = createTrafficSim({ graph: zebraGraph, spec });
+  const z = createTrafficSim({ graph: zebraGraph, spec: pairSpec });
   const zr = z.run(300);
   assert.deepEqual(zr.violations, []);
   const s = z.snapshot().junctions[0]!;
@@ -189,14 +191,14 @@ test('synthetic cross: avenue/local runs avenue_side; zebra is always walk with 
 });
 
 test('errors: unknown junction id and more approach groups than plan groups', () => {
-  assert.throws(() => createTrafficSim({ graph: cross, spec, junctions: [99] }), /no placed signal at node\(s\) 99/);
+  assert.throws(() => createTrafficSim({ graph: cross, spec: pairSpec, junctions: [99] }), /no placed signal at node\(s\) 99/);
   const pts: [number, number][] = [[0, 0]];
   const edges: [number, number, Cls][] = [];
   for (let k = 0; k < 5; k++) {
     pts.push([50 * Math.cos((k * 2 * Math.PI) / 5), 50 * Math.sin((k * 2 * Math.PI) / 5)]);
     edges.push([0, k + 1, k === 0 ? 'avenue' : 'local']);
   }
-  assert.throws(() => createTrafficSim({ graph: graph(pts, edges), spec }), /has 5 approach groups but plan avenue_side has 2/);
+  assert.throws(() => createTrafficSim({ graph: graph(pts, edges), spec: pairSpec }), /has 5 approach groups but plan avenue_side has 2/);
 });
 
 test('monitor stores at most MAX_STORED_VIOLATIONS but counts all of them (a constant fault stays bounded)', () => {

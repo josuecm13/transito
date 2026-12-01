@@ -16,7 +16,7 @@ const graph = (nodes: [number, number][], edges: [number, number, Cls][]): Graph
   })) as GraphSnapshot['edges'],
 });
 const spec = parseTrafficSpec(readFileSync(join(import.meta.dirname, '..', 'specs', 'traffic', 'signals.yaml'), 'utf8'));
-const withOverrides = (overrides: TrafficSpec['overrides']): TrafficSpec => ({ ...spec, overrides });
+const withOverrides = (overrides: TrafficSpec['overrides']): TrafficSpec => ({ ...pairSpec, overrides });
 
 // node 0 at the origin; arms E, N, W, S
 const cross = graph([[0, 0], [50, 0], [0, 50], [-50, 0], [0, -50]], [[0, 1, 'avenue'], [0, 3, 'avenue'], [0, 2, 'local'], [0, 4, 'local']]);
@@ -82,12 +82,14 @@ test('parallel edges count as one approach', () => {
   assert.deepEqual(j!.approaches.map((a) => a.edgeIds.length).sort(), [1, 1, 2]);
 });
 
+// Class-pair mode (no `priority` section): the rules alone place the signals. Priority mode is tests/traffic-priority.test.ts.
+const { priority: _priority, ...pairSpec } = spec;
 test('placeSignals: rules by class pair, none+crosswalk is a zebra, none+no crosswalk is skipped', () => {
-  const p = placeSignals(cross, spec);
+  const p = placeSignals(cross, pairSpec);
   assert.deepEqual(p, [{ junctionNodeId: 0, x: 0, y: 0, plan: 'avenue_side', crosswalk: true, source: 'rule' }]);
-  const zebra = placeSignals(graph([[0, 0], [50, 0], [0, 50], [-50, 0]], [[0, 1, 'collector'], [0, 2, 'collector'], [0, 3, 'collector']]), spec);
+  const zebra = placeSignals(graph([[0, 0], [50, 0], [0, 50], [-50, 0]], [[0, 1, 'collector'], [0, 2, 'collector'], [0, 3, 'collector']]), pairSpec);
   assert.deepEqual(zebra.map((s) => [s.plan, s.crosswalk]), [[null, true]]);
-  assert.deepEqual(placeSignals(graph([[0, 0], [50, 0], [0, 50], [-50, 0]], [[0, 1, 'local'], [0, 2, 'local'], [0, 3, 'local']]), spec), []);
+  assert.deepEqual(placeSignals(graph([[0, 0], [50, 0], [0, 50], [-50, 0]], [[0, 1, 'local'], [0, 2, 'local'], [0, 3, 'local']]), pairSpec), []);
 });
 
 test('placeSignals: overrides by coordinate replace plan and/or crosswalk', () => {

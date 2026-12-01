@@ -1,5 +1,6 @@
 import type { GraphSnapshot } from './streets/planar-graph.ts';
 import { CLASS_RANK } from './streets/planar-graph.ts';
+import { classifyJunctions } from './traffic-priority.ts';
 import type { TrafficOverride, TrafficSpec } from './traffic-spec.ts';
 
 /** Arms of a node closer than this (radians, 10 degrees) are one approach (parallel edges, near-coincident arms). */
@@ -159,7 +160,9 @@ const sameClasses = (rule: [string, string], pair: [string, string]) =>
 /**
  * Signals from rules (class pair of the junction) then overrides (coordinate). A junction gets an entry only
  * when the result has a plan or a crosswalk; `plan: null` + `crosswalk: true` is an unsignalled zebra.
- * Sorted by node id.
+ * Sorted by node id. With `spec.priority` the rule is decided by `classifyJunctions` instead of the class pair: only a `signal` control
+ * gets a plan (the class-pair rule still names which plan), only a `signal` or `all-way-stop` keeps its zebra, and stop / yield / none
+ * junctions get neither (their signs are a later step). Overrides apply on top either way.
  */
 export function placeSignals(graph: GraphSnapshot, spec: TrafficSpec): PlacedSignal[] {
   const junctions = findJunctions(graph);
@@ -170,10 +173,12 @@ export function placeSignals(graph: GraphSnapshot, spec: TrafficSpec): PlacedSig
     byOverride.set(m.junction.nodeId, spec.overrides[i]!);
   });
   const out: PlacedSignal[] = [];
+  const controls = spec.priority ? new Map(classifyJunctions(graph, spec).map((c) => [c.nodeId, c.control])) : undefined;
   for (const j of junctions) {
     const rule = spec.rules.find((r) => sameClasses(r.between, j.classPair));
-    let plan: string | null = rule ? rule.plan : null;
-    let crosswalk = rule ? rule.crosswalk : false;
+    const control = controls?.get(j.nodeId);
+    let plan: string | null = control === undefined ? (rule ? rule.plan : null) : control === 'signal' && rule ? rule.plan : null;
+    let crosswalk = control === undefined ? (rule ? rule.crosswalk : false) : (control === 'signal' || control === 'all-way-stop') && (rule ? rule.crosswalk : control === 'signal');
     let source: 'rule' | 'override' = 'rule';
     const o = byOverride.get(j.nodeId);
     if (o) {

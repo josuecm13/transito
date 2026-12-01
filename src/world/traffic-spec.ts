@@ -33,8 +33,27 @@ export interface TrafficSimDefaults {
   duration: number;
   dt: number;
 }
+/**
+ * Who has priority and how a junction is controlled (README: "Prioridad y control"). Optional: without it the class-pair `rules`
+ * place the signals as before. Priority comes from the declared root routes and the street class; the control from class and demand.
+ */
+export interface TrafficPriority {
+  /** Route ids (world.yaml `routes`) that are main roads: always through. Edges carry them as `routeId`. */
+  roots: string[];
+  /** Equal-class crossing with minor demand share >= this: all-way stop (otherwise the minor road stops or yields). */
+  allWayRatio: number;
+  /** Signals only where both crossing roads are at least this class and the major one is an avenue. */
+  signalMinClass: StreetClassName;
+  /** ...except where the major road is a root: then the minor road need only be at least this class. */
+  rootSignalMinClass: StreetClassName;
+  /** A single-arm minor road (T stem) this many classes below the major one yields instead of stopping... */
+  yieldClassGap: number;
+  /** ...when its arm's demand (veh/min, `demand.arrivals_per_min` of its class) is at most this. */
+  yieldMaxArmDemand: number;
+}
 export interface TrafficSpec {
   plans: Record<string, SignalPlan>;
+  priority?: TrafficPriority;
   rules: TrafficRule[];
   overrides: TrafficOverride[];
   demand: TrafficDemand;
@@ -68,7 +87,7 @@ export function parseTrafficSpec(rawYaml: string): TrafficSpec {
   const exact = (o: Obj, allowed: readonly string[], path: string) => {
     for (const k of Object.keys(o)) if (!allowed.includes(k)) bad(`${path}.${k}: unknown key (allowed: ${allowed.join(', ')})`);
   };
-  exact(doc, ['version', 'defaults', 'plans', 'rules', 'overrides', 'demand', 'simulation'], 'root');
+  exact(doc, ['version', 'defaults', 'plans', 'rules', 'priority', 'overrides', 'demand', 'simulation'], 'root');
   if (doc.version !== 1) bad('version: expected 1');
 
   // Timings
@@ -231,6 +250,31 @@ export function parseTrafficSpec(rawYaml: string): TrafficSpec {
     });
   }
 
+  let priority: TrafficPriority | undefined;
+  if (doc.priority !== undefined) {
+    const p = doc.priority;
+    if (!isObj(p)) bad('priority: expected a mapping');
+    else {
+      exact(p, ['roots', 'all_way_ratio', 'signal_min_class', 'root_signal_min_class', 'yield_class_gap', 'yield_max_arm_demand'], 'priority');
+      const roots = Array.isArray(p.roots) && p.roots.length > 0 && p.roots.every((r) => typeof r === 'string' && r !== '') ? (p.roots as string[]) : undefined;
+      if (!roots) bad('priority.roots: expected a non-empty list of route ids');
+      else if (new Set(roots).size !== roots.length) bad('priority.roots: duplicate route id');
+      const ratio = p.all_way_ratio;
+      if (!isNum(ratio) || ratio <= 0 || ratio > 1) bad(`priority.all_way_ratio: expected a number in (0, 1], got ${JSON.stringify(ratio)}`);
+      const minClass = p.signal_min_class;
+      if (!(STREET_CLASSES as readonly unknown[]).includes(minClass)) bad(`priority.signal_min_class: expected one of ${STREET_CLASSES.join(', ')}`);
+      const rootMin = p.root_signal_min_class;
+      if (!(STREET_CLASSES as readonly unknown[]).includes(rootMin)) bad(`priority.root_signal_min_class: expected one of ${STREET_CLASSES.join(', ')}`);
+      const gap = p.yield_class_gap;
+      if (!Number.isInteger(gap) || (gap as number) < 1) bad(`priority.yield_class_gap: expected an integer >= 1, got ${JSON.stringify(gap)}`);
+      const maxArm = p.yield_max_arm_demand;
+      if (!isNum(maxArm) || maxArm <= 0) bad(`priority.yield_max_arm_demand: expected a number > 0, got ${JSON.stringify(maxArm)}`);
+      if (roots && isNum(ratio) && (STREET_CLASSES as readonly unknown[]).includes(minClass) && (STREET_CLASSES as readonly unknown[]).includes(rootMin) && Number.isInteger(gap) && isNum(maxArm)) {
+        priority = { roots, allWayRatio: ratio, signalMinClass: minClass as StreetClassName, rootSignalMinClass: rootMin as StreetClassName, yieldClassGap: gap as number, yieldMaxArmDemand: maxArm };
+      }
+    }
+  }
+
   // Pedestrian timings needed only by plans with a pedestrian phase.
   for (const [name, plan] of Object.entries(plans)) {
     if (plan.phases.some((ph) => ph.kind === 'pedestrian') && (!(plan.pedestrianWalk > 0) || !(plan.pedestrianClear > 0))) {
@@ -282,5 +326,5 @@ export function parseTrafficSpec(rawYaml: string): TrafficSpec {
   }
 
   if (problems.length > 0) throw new TrafficSpecError(problems);
-  return { plans, rules, overrides, demand, simulation };
+  return { plans, ...(priority ? { priority } : {}), rules, overrides, demand, simulation };
 }
