@@ -6,6 +6,7 @@ import { specAngleToSceneYaw, specToScene } from '../world/coords.ts';
 import { GROUND_GROUPS } from '../engine/physics.ts';
 import type { WorldData } from '../world/world-data.ts';
 import type { Rect } from '../world/geometry.ts';
+import { drawnGroundOf } from '../world/drawn-ground.ts';
 import { insideAny, openRects, type SectorCut } from '../world/rect-cut.ts';
 
 const WALL_THICKNESS = 0.5;
@@ -62,7 +63,17 @@ export function buildBody(ctx: GameContext, own: Scope['own'], data: WorldData =
 
   // Ground: a heightfield over the baked terrain (active rect + skirt).
   const fields = cut ? terrain.heightfieldPieces(cut.ground) : [terrain.heightfield()];
+  const drawn = drawnGroundOf(data);
   for (const hf of fields) {
+    // Lift each node to the ground as drawn (road layers rest on the land mesh, up to a metre above the ideal terrain).
+    if (drawn) {
+      const rows = hf.nrows + 1;
+      const dx = hf.scale.x / hf.ncols;
+      const dz = hf.scale.z / hf.nrows;
+      for (let c = 0; c <= hf.ncols; c++) {
+        for (let r = 0; r <= hf.nrows; r++) hf.heights[r + c * rows] = drawn(hf.center.x - hf.scale.x / 2 + c * dx, -(hf.center.z - hf.scale.z / 2 + r * dz));
+      }
+    }
     world.createCollider(
       R.ColliderDesc.heightfield(hf.nrows, hf.ncols, hf.heights, hf.scale)
         .setTranslation(hf.center.x, 0, hf.center.z)

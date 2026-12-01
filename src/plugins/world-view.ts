@@ -16,6 +16,7 @@ import { releaseSharedLayer } from '../ui/minimap-layer.ts';
 import { specToScene } from '../world/coords.ts';
 import { clipLandToRect, drapeSoup } from '../world/drape.ts';
 import { chainSamplers, landSampler, type LandSampler } from '../world/land-sampler.ts';
+import { setDrawnGround } from '../world/drawn-ground.ts';
 import { ribbon } from '../world/ribbon.ts';
 import { AVENUE_KINDS } from '../world/streets/region.ts';
 import { buildStreetSurfaces, ringOutline, STREET_LAYERS } from '../world/street-surface.ts';
@@ -348,6 +349,19 @@ export function buildScene(ctx: GameContext, data: WorldData, sector?: { id: str
     const soup = rects ? clipSoupToRects(l.soup, rects) : l.soup;
     if (l.name === 'water') return { ...l, soup: drapeSoup(soup, heightAt, DRAPE.layers) };
     return { ...l, soup: drapeSoup(soup, landRise, DRAPE.layers), heightFrom: landRise };
+  });
+  // What the player walks and drives on is that same drawn surface: the land, or a road layer's top (its vertex height + its lift).
+  const lifted = draped
+    .map((l, i) => ({ l, i }))
+    .filter(({ l, i }) => i > 0 && l.name !== 'water' && l.heightFrom)
+    .map(({ l }) => ({ y: l.y, s: landSampler(l.soup, l.heightFrom as (x: number, y: number) => number, landHeight) }));
+  setDrawnGround(data, (x, y) => {
+    let h = landHeight(x, y);
+    for (const { y: lift, s } of lifted) {
+      const t = s.tryHeightAt(x, y);
+      if (t !== undefined && t + lift > h) h = t + lift;
+    }
+    return h;
   });
   const ground = groundMesh(draped, sector ? `ground:${sector.id}` : 'city-ground', {
     heightAt,

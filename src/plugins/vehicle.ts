@@ -3,7 +3,8 @@ import { tagNight } from '../engine/night-lights.ts';
 import type { RigidBody, Collider } from '@dimforge/rapier3d-compat';
 import type { GamePlugin } from '../ecs/plugin.ts';
 import type { Entity } from '../ecs/entity.ts';
-import { CameraControlKey, WorldDataKey } from './keys.ts';
+import { CameraControlKey, SectorWorldsKey, WorldDataKey } from './keys.ts';
+import { drawnHeightAt } from '../world/drawn-ground.ts';
 import { specToScene } from '../world/coords.ts';
 import { IGNORE_GROUND_GROUPS } from '../engine/physics.ts';
 import { findParkingSpot } from '../world/parking.ts';
@@ -87,9 +88,9 @@ export const vehicle: GamePlugin = {
   setup(ctx) {
     const data = ctx.services.get(WorldDataKey);
     const camera = ctx.services.get(CameraControlKey);
-    const { terrain } = data;
-    /** Ground height at a scene point. */
-    const groundAt = (x: number, z: number): number => terrain.heightAt(x, -z);
+    /** Ground height at a scene point: the surface as drawn (a road layer rests on the land mesh, above the ideal terrain). */
+    const sectors = (): readonly { data: typeof data }[] => (ctx.services.has(SectorWorldsKey) ? (ctx.services.get(SectorWorldsKey) as never) : []);
+    const groundAt = (x: number, z: number): number => drawnHeightAt(data, sectors(), x, -z);
     const { rapier: R, world } = ctx.physics;
 
     const spot = findParkingSpot(data.streets.graph, data.buildings, data.slice.spawn.position);
@@ -97,7 +98,7 @@ export const vehicle: GamePlugin = {
       console.warn('[vehicle] no parking spot near the spawn; no car this run');
       return;
     }
-    const p0 = specToScene(spot.position, terrain.heightAt(spot.position.x, spot.position.y));
+    const p0 = specToScene(spot.position, drawnHeightAt(data, sectors(), spot.position.x, spot.position.y));
     const car = { x: p0.x, y: p0.y, z: p0.z };
     let vs: VehicleState = { speed: 0, yaw: yawFacing(spot.heading.x, -spot.heading.y), steer: 0 };
 
