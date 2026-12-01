@@ -44,6 +44,20 @@ test('the east arm head stands on the right of westbound traffic (north side), p
   assert.ok(north.x < 0 && Math.abs(north.x + (8 / 2 + 0.8)) < 1e-9, `north x ${north.x}`);
 });
 
+test('inverted L: the arm leaves the pole across the carriageway and ends over the centre of the arriving lane', () => {
+  const heads = planSignalHeads(cross, placedCross(), spec);
+  for (const h of heads) {
+    const wide = Math.abs(Math.cos(h.facing)) > 0.5 ? 14 : 8; // avenue arms (east/west) are 14 m, the local arms 8 m
+    // distance of a point from the street's centre line: the avenue runs along x (|y|), the local street along y (|x|)
+    const off = (p: { x: number; y: number }): number => (wide === 14 ? Math.abs(p.y) : Math.abs(p.x));
+    assert.ok(off(h) > wide / 2, `pole ${off(h)} m from the axis is outside the ${wide} m carriageway`);
+    assert.ok(Math.abs(off(h.armEnd) - wide / 4) < 1e-9, `head hangs ${off(h.armEnd)} m from the axis, expected the lane centre ${wide / 4}`);
+    // the arm is straight across the road: pole and arm end share their distance along the arm
+    const along = (p: { x: number; y: number }): number => (wide === 14 ? p.x : p.y);
+    assert.ok(Math.abs(along(h) - along(h.armEnd)) < 1e-9, 'the arm is perpendicular to the street');
+  }
+});
+
 test('a crosswalk-only zebra has no vehicle heads', () => {
   const zebra: PlacedSignal[] = [{ junctionNodeId: 0, x: 0, y: 0, plan: null, crosswalk: true, source: 'rule' }];
   assert.deepEqual(planSignalHeads(cross, zebra, spec), []);

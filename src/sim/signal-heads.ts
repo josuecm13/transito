@@ -16,9 +16,14 @@ export interface SignalHead {
   nodeId: number;
   /** Plan group this head obeys (the key of `plans.<plan>.groups`). */
   group: string;
-  /** Pole position. */
+  /** Pole position (on the sidewalk, outside the carriageway). */
   x: number;
   y: number;
+  /**
+   * Where the head hangs: the centre of the arriving lane, reached by the mast arm that leaves the top of the pole across the
+   * carriageway (an inverted L: pole up, arm over the road, head under the arm's end).
+   */
+  armEnd: { x: number; y: number };
   /** Direction the head faces (radians, atan2(dy, dx)): out along the arm, toward the drivers who wait there. */
   facing: number;
 }
@@ -49,7 +54,12 @@ export function planSignalHeads(graph: GraphSnapshot, placed: readonly PlacedSig
         const rx = -dy;
         const ry = dx;
         const side = a.width / 2 + POLE_CURB_OFFSET;
-        out.push({ nodeId: p.junctionNodeId, group: names[g.index]!, x: p.x + dx * along + rx * side, y: p.y + dy * along + ry * side, facing: a.angle });
+        const x = p.x + dx * along + rx * side;
+        const y = p.y + dy * along + ry * side;
+        // The arm points from the pole back toward the street's centre line (-r) and ends over the arriving lane's centre, a quarter
+        // of the carriageway from the centre line.
+        const reach = side - a.width / 4;
+        out.push({ nodeId: p.junctionNodeId, group: names[g.index]!, x, y, armEnd: { x: x - rx * reach, y: y - ry * reach }, facing: a.angle });
       }
     }
   }

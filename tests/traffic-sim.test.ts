@@ -204,6 +204,7 @@ test('errors: unknown junction id and more approach groups than plan groups', ()
 test('monitor stores at most MAX_STORED_VIOLATIONS but counts all of them (a constant fault stays bounded)', () => {
   const r = createTrafficSim({ graph: g(), spec, faults: [{ kind: 'conflicting_green', from: 0, to: 1e9 }] }).run(600);
   assert.equal(r.violations.length, MAX_STORED_VIOLATIONS);
-  assert.ok(r.violationCount > 7 * 12000, `${r.violationCount}`);
+  const signals = placeSignals(g(), spec).filter((p) => p.plan !== null).length; // was a hard-coded 7 before the minimum spacing
+  assert.ok(signals >= 3 && r.violationCount > signals * 12000, `${r.violationCount} violations for ${signals} signals`);
   assert.equal(r.metrics.reduce((s, m) => s + m.violations, 0), r.violationCount);
 });
