@@ -68,6 +68,18 @@ test('a component the roots do not reach: the class ranks it, and no road there 
   assert.equal(c.majorClass, 'collector');
 });
 
+test('minimum spacing: of two signals closer than min_signal_spacing only the stronger keeps its light, the other stops its side street', () => {
+  // the Interamericana along x with two local T stems 50 m apart (< 100 m): the first stem (lower node id) keeps the signal
+  const nodes: [number, number][] = [[-60, 0], [0, 0], [50, 0], [110, 0], [0, 50], [50, 50]];
+  const near = classifyJunctions(graph(nodes, [[0, 1, 'avenue', 'interamericana'], [1, 2, 'avenue', 'interamericana'], [2, 3, 'avenue', 'interamericana'], [1, 4, 'local'], [2, 5, 'local']]), spec);
+  assert.deepEqual(near.map((c) => [c.nodeId, c.control]), [[1, 'signal'], [2, 'stop']]);
+  const demoted = near[1]!;
+  assert.deepEqual(demoted.approaches.map((a) => a.label).sort(), ['stop', 'through', 'through'], 'the root stays through, the stem stops');
+  // 150 m apart (>= 100 m): both keep their signal
+  const far = classifyJunctions(graph([[-60, 0], [0, 0], [150, 0], [210, 0], [0, 50], [150, 50]], [[0, 1, 'avenue', 'interamericana'], [1, 2, 'avenue', 'interamericana'], [2, 3, 'avenue', 'interamericana'], [1, 4, 'local'], [2, 5, 'local']]), spec);
+  assert.deepEqual(far.map((c) => c.control), ['signal', 'signal']);
+});
+
 test('real Act 1 and Colón: every junction decided, each approach labeled, the roots really are roots', () => {
   const yaml = read('specs/map/world.yaml');
   const iso = generateIsthmus(parseWorldWithEdits(yaml, read('specs/map/procedural-edits.json')));
@@ -86,5 +98,7 @@ test('real Act 1 and Colón: every junction decided, each approach labeled, the 
     const rootEdges = g.edges.filter((e) => e.routeId !== undefined && roots.has(e.routeId)).length;
     assert.ok(rootEdges > 0, `${id}: carries a root route id (${[...roots].join(', ')})`);
     assert.ok(a.some((c) => c.majorIsRoot && c.majorClass === 'avenue'), `${id}: some junction has a root as its major road`);
+    const sig = a.filter((c) => c.control === 'signal');
+    for (const p of sig) for (const q of sig) if (p.nodeId < q.nodeId) assert.ok(Math.hypot(p.x - q.x, p.y - q.y) >= spec.priority!.minSignalSpacing, `${id}: signals ${p.nodeId} and ${q.nodeId} are closer than the minimum spacing`);
   }
 });

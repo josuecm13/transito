@@ -52,6 +52,7 @@ priority:
   all_way_ratio: 0.4          # equal-class crossing, minor demand share >= this: all-way stop
   signal_min_class: collector # signal only if the major road is an avenue and the minor one is at least this class...
   root_signal_min_class: local # ...or, where the major road is a root, at least this class (the Interamericana is signalled down to local streets)
+  min_signal_spacing: 100     # m: two signals are never closer than this; of a cluster the strongest keeps its light, the rest get signs
   yield_class_gap: 1          # a single-arm minor road this many classes below the major one yields...
   yield_max_arm_demand: 6     # ...when its arm's demand (veh/min) is at most this; otherwise it stops
 

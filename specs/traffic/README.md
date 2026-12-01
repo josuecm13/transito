@@ -63,6 +63,9 @@ Sección opcional de `signals.yaml`. Sin ella, las `rules` por par de clases col
   la menor >= `signal_min_class`, o >= `root_signal_min_class` si la principal es raíz); `all-way-stop` (clases iguales, la
   principal no es raíz y la parte de demanda de la menor >= `all_way_ratio`); `yield` (un solo brazo menor, `yield_class_gap`
   clases por debajo y demanda <= `yield_max_arm_demand`); `stop` en los demás casos.
+- **Separación mínima** (`min_signal_spacing`, m): dos semáforos nunca quedan más cerca. De un grupo cercano conserva el semáforo el
+  más fuerte (más demanda, luego más brazos, luego menor id de nodo); los demás se deciden de nuevo sin semáforo (pare para la
+  vía menor). Act 1 pasó de 7 a 4 semáforos (los cinco de la Interamericana a menos de 110 m quedaron en dos).
 - Cada aproximación recibe `through | stop | yield | signal | free`. Cruce peatonal: solo en `signal` y `all-way-stop`,
   según la regla de clases. Las señales de pare y ceda aún no se dibujan; los semáforos que sobreviven sí.
 - **Valores provisionales.** Vienen de la práctica de EE. UU. (propuesta MUTCD de pare en todos los sentidos, ~40 % de la vía menor),

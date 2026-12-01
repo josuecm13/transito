@@ -111,6 +111,8 @@ const topClass = (as: readonly Approach[]): JunctionClass => as.map((a) => a.cls
  *   all-way-stop  equal classes, the major road is not a root, and minor demand share >= all_way_ratio
  *   yield         one minor arm, exactly yield_class_gap classes below, demand <= yield_max_arm_demand
  *   stop          otherwise: the minor arms stop
+ * Then the minimum spacing: of signals closer than `min_signal_spacing`, the strongest (demand, then arms, then lower node id) keeps its
+ * signal and the others are decided again without the signal branch (a stop sign for the minor road).
  */
 export function classifyJunctions(graph: GraphSnapshot, spec: TrafficSpec): JunctionControl[] {
   const pr = spec.priority;
@@ -119,6 +121,7 @@ export function classifyJunctions(graph: GraphSnapshot, spec: TrafficSpec): Junc
   const depth = edgeDepths(graph, sources);
   const demandOf = (c: JunctionClass): number => spec.demand.arrivalsPerMin[c];
   const out: JunctionControl[] = [];
+  const candidates: { index: number; strength: number; arms: number; redo: () => JunctionControl }[] = [];
   for (const j of findJunctions(graph)) {
     const infos: GroupInfo[] = groupApproaches(j).map((group) => ({
       group,
@@ -137,20 +140,34 @@ export function classifyJunctions(graph: GraphSnapshot, spec: TrafficSpec): Junc
     const share = minorDemand / (major.demand + minorDemand);
     const gap = rank(major.cls) - rank(minorClass);
 
-    let control: Control;
-    if (rank(major.cls) <= rank('local') && rank(minorClass) <= rank('local') && !major.root) control = 'none';
-    else if (major.cls === 'avenue' && rank(minorClass) >= rank(major.root ? pr.rootSignalMinClass : pr.signalMinClass)) control = 'signal';
-    else if (!major.root && major.cls === minorClass && share >= pr.allWayRatio) control = 'all-way-stop';
-    else if (minorArms.length === 1 && gap === pr.yieldClassGap && demandOf(minorArms[0]!.cls) <= pr.yieldMaxArmDemand) control = 'yield';
-    else control = 'stop';
-
-    const faced = (isMajor: boolean): ArmLabel =>
-      control === 'signal' ? 'signal' : control === 'none' ? 'free' : control === 'all-way-stop' ? 'stop' : isMajor ? 'through' : control === 'yield' ? 'yield' : 'stop';
-    const approaches: ControlledApproach[] = [
-      ...major.group.approaches.map((a) => ({ angle: a.angle, edgeIds: a.edgeIds, label: faced(true) })),
-      ...minorArms.map((a) => ({ angle: a.angle, edgeIds: a.edgeIds, label: faced(false) })),
-    ].sort((p, q) => p.angle - q.angle);
-    out.push({ nodeId: j.nodeId, x: j.x, y: j.y, control, majorClass: major.cls, minorClass, majorIsRoot: major.root, minorShare: share, approaches });
+    const decide = (allowSignal: boolean): Control => {
+      if (rank(major.cls) <= rank('local') && rank(minorClass) <= rank('local') && !major.root) return 'none';
+      if (allowSignal && major.cls === 'avenue' && rank(minorClass) >= rank(major.root ? pr.rootSignalMinClass : pr.signalMinClass)) return 'signal';
+      if (!major.root && major.cls === minorClass && share >= pr.allWayRatio) return 'all-way-stop';
+      if (minorArms.length === 1 && gap === pr.yieldClassGap && demandOf(minorArms[0]!.cls) <= pr.yieldMaxArmDemand) return 'yield';
+      return 'stop';
+    };
+    const build = (control: Control): JunctionControl => {
+      const faced = (isMajor: boolean): ArmLabel =>
+        control === 'signal' ? 'signal' : control === 'none' ? 'free' : control === 'all-way-stop' ? 'stop' : isMajor ? 'through' : control === 'yield' ? 'yield' : 'stop';
+      const approaches: ControlledApproach[] = [
+        ...major.group.approaches.map((a) => ({ angle: a.angle, edgeIds: a.edgeIds, label: faced(true) })),
+        ...minorArms.map((a) => ({ angle: a.angle, edgeIds: a.edgeIds, label: faced(false) })),
+      ].sort((p, q) => p.angle - q.angle);
+      return { nodeId: j.nodeId, x: j.x, y: j.y, control, majorClass: major.cls, minorClass, majorIsRoot: major.root, minorShare: share, approaches };
+    };
+    const control = decide(true);
+    out.push(build(control));
+    // Strength of a signal candidate: the demand it serves, then its arms; the ties go to the lower node id (junctions are visited by id).
+    if (control === 'signal') candidates.push({ index: out.length - 1, strength: major.demand + minorDemand, arms: j.approaches.length, redo: () => build(decide(false)) });
+  }
+  // Minimum spacing: strongest signals first; a candidate within `minSignalSpacing` of one already kept falls back to signs.
+  candidates.sort((p, q) => q.strength - p.strength || q.arms - p.arms || p.index - q.index);
+  const kept: JunctionControl[] = [];
+  for (const c of candidates) {
+    const at = out[c.index]!;
+    if (kept.some((k) => Math.hypot(k.x - at.x, k.y - at.y) < pr.minSignalSpacing)) out[c.index] = c.redo();
+    else kept.push(at);
   }
   return out;
 }

@@ -46,6 +46,8 @@ export interface TrafficPriority {
   signalMinClass: StreetClassName;
   /** ...except where the major road is a root: then the minor road need only be at least this class. */
   rootSignalMinClass: StreetClassName;
+  /** Two signals are never closer than this (m): of a cluster only the strongest keeps its signal, the others fall back to signs. */
+  minSignalSpacing: number;
   /** A single-arm minor road (T stem) this many classes below the major one yields instead of stopping... */
   yieldClassGap: number;
   /** ...when its arm's demand (veh/min, `demand.arrivals_per_min` of its class) is at most this. */
@@ -255,7 +257,7 @@ export function parseTrafficSpec(rawYaml: string): TrafficSpec {
     const p = doc.priority;
     if (!isObj(p)) bad('priority: expected a mapping');
     else {
-      exact(p, ['roots', 'all_way_ratio', 'signal_min_class', 'root_signal_min_class', 'yield_class_gap', 'yield_max_arm_demand'], 'priority');
+      exact(p, ['roots', 'all_way_ratio', 'signal_min_class', 'root_signal_min_class', 'min_signal_spacing', 'yield_class_gap', 'yield_max_arm_demand'], 'priority');
       const roots = Array.isArray(p.roots) && p.roots.length > 0 && p.roots.every((r) => typeof r === 'string' && r !== '') ? (p.roots as string[]) : undefined;
       if (!roots) bad('priority.roots: expected a non-empty list of route ids');
       else if (new Set(roots).size !== roots.length) bad('priority.roots: duplicate route id');
@@ -265,12 +267,14 @@ export function parseTrafficSpec(rawYaml: string): TrafficSpec {
       if (!(STREET_CLASSES as readonly unknown[]).includes(minClass)) bad(`priority.signal_min_class: expected one of ${STREET_CLASSES.join(', ')}`);
       const rootMin = p.root_signal_min_class;
       if (!(STREET_CLASSES as readonly unknown[]).includes(rootMin)) bad(`priority.root_signal_min_class: expected one of ${STREET_CLASSES.join(', ')}`);
+      const spacing = p.min_signal_spacing;
+      if (!isNum(spacing) || spacing < 0) bad(`priority.min_signal_spacing: expected metres >= 0, got ${JSON.stringify(spacing)}`);
       const gap = p.yield_class_gap;
       if (!Number.isInteger(gap) || (gap as number) < 1) bad(`priority.yield_class_gap: expected an integer >= 1, got ${JSON.stringify(gap)}`);
       const maxArm = p.yield_max_arm_demand;
       if (!isNum(maxArm) || maxArm <= 0) bad(`priority.yield_max_arm_demand: expected a number > 0, got ${JSON.stringify(maxArm)}`);
-      if (roots && isNum(ratio) && (STREET_CLASSES as readonly unknown[]).includes(minClass) && (STREET_CLASSES as readonly unknown[]).includes(rootMin) && Number.isInteger(gap) && isNum(maxArm)) {
-        priority = { roots, allWayRatio: ratio, signalMinClass: minClass as StreetClassName, rootSignalMinClass: rootMin as StreetClassName, yieldClassGap: gap as number, yieldMaxArmDemand: maxArm };
+      if (roots && isNum(ratio) && (STREET_CLASSES as readonly unknown[]).includes(minClass) && (STREET_CLASSES as readonly unknown[]).includes(rootMin) && Number.isInteger(gap) && isNum(maxArm) && isNum(spacing) && spacing >= 0) {
+        priority = { roots, allWayRatio: ratio, signalMinClass: minClass as StreetClassName, rootSignalMinClass: rootMin as StreetClassName, minSignalSpacing: spacing as number, yieldClassGap: gap as number, yieldMaxArmDemand: maxArm };
       }
     }
   }
