@@ -52,7 +52,8 @@ export function buildBody(ctx: GameContext, own: Scope['own'], data: WorldData =
   const { slice, terrain } = data;
   const cut = sector?.cut;
   const open = sector?.open ?? cut?.routes ?? [];
-  const buildings = cut ? data.buildings.filter((b) => !insideAny(cut.content, b.center)) : data.buildings;
+  const all = [...data.buildings, ...data.landmarkBuildings];
+  const buildings = cut ? all.filter((b) => !insideAny(cut.content, b.center)) : all;
   const { rapier: R, world } = ctx.physics;
   const body = world.createRigidBody(R.RigidBodyDesc.fixed());
   // Removing the fixed body also removes every collider attached to it.

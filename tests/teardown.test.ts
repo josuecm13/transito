@@ -140,7 +140,7 @@ test('world-physics: after dispose the collider count is 0 (real Rapier)', async
   ];
   const slice = { walls: [[{ x: 0, y: 0 }, { x: 50, y: 0 }]] }; // 3 pieces of <= 20 m
   const services = createServices();
-  services.provide(WorldDataKey, { slice, buildings, terrain } as never);
+  services.provide(WorldDataKey, { slice, buildings, landmarkBuildings: [], terrain } as never);
   const scope = createScope();
   const ctx = { services, physics: { rapier: RAPIER, world }, own: scope.own } as unknown as GameContext;
   const quiet = console.log;

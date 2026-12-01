@@ -9,11 +9,22 @@
       html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
       #game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
       #ui { position: fixed; inset: 0; pointer-events: none; }
+      #loading { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 18px; background: #0b0d10; color: #fff; font: 600 18px system-ui, sans-serif; transition: opacity .4s; }
+      #loading h1 { margin: 0; font-size: 56px; letter-spacing: .3em; }
+      #loading .bar { width: 320px; height: 6px; background: rgba(255,255,255,.15); border-radius: 3px; overflow: hidden; }
+      #loading .fill { height: 100%; width: 0; background: #fff; transition: width .2s; }
+      #loading .step { font-size: 14px; opacity: .65; min-height: 1.2em; }
     </style>
   </head>
   <body>
     <canvas id="game"></canvas>
     <div id="ui"></div>
+    <div id="loading">
+      <h1>TRÁNSITO</h1>
+      <div class="bar"><div class="fill"></div></div>
+      <div class="step">Cargando…</div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

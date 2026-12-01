@@ -3,22 +3,26 @@ import { ownSceneAdditions } from '../engine/dispose-object.ts';
 import { configureSurfaces, disposeSurfaces } from '../engine/surfaces.ts';
 import { glintsGroup, lampsGroup } from '../engine/night-lights.ts';
 import { GLINT, planSkylineGlints } from '../sim/skyline-glints.ts';
+import { parseFeatureFlag } from '../sim/launch-flags.ts';
 import { streetLamps } from '../sim/street-lamps.ts';
 import { pointInPolygon } from '../world/geometry.ts';
 import { parseTexturesFlag } from '../sim/launch-flags.ts';
 import { LandCoverKey, SectorHostKey, SectorWorldsKey, WorldDataKey } from './keys.ts';
 import type { WorldData } from '../world/world-data.ts';
 import type { Rect } from '../world/geometry.ts';
-import { clipSoupToRects, gridRect, insideAny, subtractRects, type SectorCut } from '../world/rect-cut.ts';
+import { clipSoupToRects, gridRect, insideAny, sectorCutsFor, subtractRects, type SectorCut } from '../world/rect-cut.ts';
 import { createSectorHost } from '../ecs/sector-host.ts';
 import { releaseSharedLayer } from '../ui/minimap-layer.ts';
 import { specToScene } from '../world/coords.ts';
 import { clipLandToRect, drapeSoup } from '../world/drape.ts';
+import { chainSamplers, landSampler, type LandSampler } from '../world/land-sampler.ts';
 import { ribbon } from '../world/ribbon.ts';
 import { AVENUE_KINDS } from '../world/streets/region.ts';
 import { buildStreetSurfaces, ringOutline, STREET_LAYERS } from '../world/street-surface.ts';
 import type { TriSoup } from '../world/street-surface.ts';
 import type { CityBuilding } from '../world/streets/buildings.ts';
+import { FOG_CULL, splitForFogCull } from '../sim/fog-cull.ts';
+import { registerFogCull } from './fog-cull.ts';
 import { isCityBlock } from '../world/streets/city.ts';
 import { courtLines, courtRect } from '../world/court-layout.ts';
 import {
@@ -48,17 +52,17 @@ import type { WorldLabel } from '../ui/world-labels.ts';
  * own height. 1 cm steps are plenty of depth precision at the H0 camera distance.
  */
 const LAYER_Y = {
-  block: 0.01,
-  water: 0.015,
-  barrier: 0.02,
-  court: 0.025,
-  courtLine: 0.03,
-  sidewalk: 0.03,
-  alley: 0.04,
-  local: 0.05,
-  collector: 0.06,
-  avenue: 0.07,
-  marking: 0.08,
+  block: 0.04,
+  water: 0.015, // rivers follow their carved bed, not the land mesh (not snapped)
+  court: 0.07,
+  courtLine: 0.1,
+  sidewalk: 0.08,
+  barrier: 0.09,
+  alley: 0.12,
+  local: 0.15,
+  collector: 0.18,
+  avenue: 0.21,
+  marking: 0.24,
 } as const;
 
 const COURT_LINE_M = 0.25;
@@ -70,7 +74,8 @@ const COURT_LINE_M = 0.25;
  */
 const DRAPE = {
   land: { maxEdge: 48, minEdge: 8, tolerance: 0.4 },
-  layers: { maxEdge: 48, minEdge: 4, tolerance: 0.2 },
+  /** Street / sidewalk / block layers are draped against the land mesh as drawn (world/land-sampler.ts), so edges are about a land triangle long. */
+  layers: { maxEdge: 12, minEdge: 1.5, tolerance: 0.02 },
 } as const;
 
 /**
@@ -78,6 +83,9 @@ const DRAPE = {
  * as silhouettes, so 1.5 m of chord error is plenty, and edges stay between one far-grid cell and 96 m.
  */
 const FAR_DRAPE = { maxEdge: 96, minEdge: 16, tolerance: 1.5 } as const;
+
+const RISE_RADIUS = 1.5;
+const RISE_RING: readonly (readonly [number, number])[] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 /** Water surfaces sit this far above their level so they never share a depth value with the ground they overlap. */
 const WATER_LIFT = 0.05;
@@ -155,6 +163,26 @@ function build(ctx: GameContext): WorldLabel[] {
   return buildScene(ctx, ctx.services.get(WorldDataKey));
 }
 
+/** The land mesh over `rects` (clipped to the spec land polygon), draped coarsely: only a backdrop under the ground layers. */
+function landSoupOf(land: WorldData['spec']['land'], rects: readonly Rect[], heightAt: (x: number, y: number) => number): TriSoup {
+  return drapeSoup(triangulatePolygons(rects.flatMap((r) => clipLandToRect(land, r))), heightAt, DRAPE.land);
+}
+
+/** Land meshes the owners of the ground around sector `id` draw: Act 1 (its whole baked rect) and the sectors loaded before it (their rect minus their owners'). */
+function ownerLandSamplers(ctx: GameContext, id: string): LandSampler[] {
+  if (!ctx.services.has(WorldDataKey)) return [];
+  const act1 = ctx.services.get(WorldDataKey);
+  const sectors = ctx.services.has(SectorWorldsKey) ? ctx.services.get(SectorWorldsKey) : [];
+  const at = sectors.findIndex((w) => w.id === id);
+  const earlier = at < 0 ? sectors : sectors.slice(0, at);
+  const cuts = sectorCutsFor(act1, earlier);
+  const owners = [{ data: act1, rects: [gridRect(act1.terrain.grid)] }, ...earlier.map((w, i) => ({ data: w.data, rects: subtractRects(gridRect(w.data.terrain.grid), (cuts[i] as SectorCut).ground) }))];
+  return owners.map((o) => {
+    const h = (x: number, y: number): number => o.data.terrain.heightAt(x, y);
+    return landSampler(landSoupOf(o.data.spec.land, o.rects, h), h, h);
+  });
+}
+
 const midpoint = (a: { x: number; y: number }, b: { x: number; y: number }): { x: number; y: number } => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
 /**
@@ -168,8 +196,8 @@ export function buildScene(ctx: GameContext, data: WorldData, sector?: { id: str
   const t0 = performance.now();
   // A sector's buildings stay out of the rects of Act 1 and the sectors before it (where they own the content).
   const buildings = sector
-    ? data.buildings.filter((b) => !insideAny(sector.cut.content, b.center))
-    : data.buildings;
+    ? [...data.buildings, ...data.landmarkBuildings].filter((b) => !insideAny(sector.cut.content, b.center))
+    : [...data.buildings, ...data.landmarkBuildings];
 
   if (!sector) scene.add(landMesh(spec.land, spec.bounds));
 
@@ -231,8 +259,8 @@ export function buildScene(ctx: GameContext, data: WorldData, sector?: { id: str
   const baked = { minX: g.x0, minY: g.y0, maxX: g.x0 + (g.cols - 1) * g.cell, maxY: g.y0 + (g.rows - 1) * g.cell };
   // A sector's land base leaves out the baked rects of Act 1 and the sectors before it (they draw it there): no two ground layers over the same cells.
   const landRects = sector ? subtractRects(baked, sector.cut.ground) : [baked];
-  const landSoup = drapeSoup(triangulatePolygons(landRects.flatMap((r) => clipLandToRect(spec.land, r))), heightAt, DRAPE.land);
-  layers.push({ soup: landSoup, y: 0, color: PALETTE.land, colorAt: coverColor });
+  const landSoup = landSoupOf(spec.land, landRects, heightAt);
+  layers.push({ name: 'land', soup: landSoup, y: 0, color: PALETTE.land, colorAt: coverColor });
 
   // Rivers inside the baked rect: flat ribbons draped on the carved bed, under the street layers.
   const riverLayer: TriSoup = { positions: [], indices: [] };
@@ -250,13 +278,13 @@ export function buildScene(ctx: GameContext, data: WorldData, sector?: { id: str
       riverLayer.indices.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
     }
   }
-  layers.push({ soup: riverLayer, y: LAYER_Y.water, color: PALETTE.water });
+  layers.push({ name: 'water', soup: riverLayer, y: LAYER_Y.water, color: PALETTE.water });
 
   // Blocks: neutral ground; parks, court blocks and medians green.
   const groundColor = { park: PALETTE.park, median: PALETTE.median, court: PALETTE.park, commercial: PALETTE.blockGround, residential: PALETTE.blockGround };
   for (const color of new Set(Object.values(groundColor))) {
     const blocks = streets.blocks.filter((b) => isCityBlock(spec, b) && groundColor[city.landUse[b.id]?.use ?? 'residential'] === color);
-    layers.push({ soup: triangulatePolygons(blocks.map((b) => ({ outer: b.ring, holes: b.holes }))), y: LAYER_Y.block, color });
+    layers.push({ name: 'block', soup: triangulatePolygons(blocks.map((b) => ({ outer: b.ring, holes: b.holes }))), y: LAYER_Y.block, color });
   }
   // Court blocks: a court rectangle on the green (whole buildable part painted when none fits).
   const courtParts = city.landUse.filter((l) => l.use === 'court').flatMap((l) => city.buildable[l.block]?.parts ?? []);
@@ -272,8 +300,8 @@ export function buildScene(ctx: GameContext, data: WorldData, sector?: { id: str
       appendSoup(lines, ringOutline(part.outer, COURT_LINE_M));
     }
   }
-  layers.push({ soup: courtFill, y: LAYER_Y.court, color: PALETTE.court });
-  layers.push({ soup: lines, y: LAYER_Y.courtLine, color: PALETTE.courtLine });
+  layers.push({ name: 'court', soup: courtFill, y: LAYER_Y.court, color: PALETTE.court });
+  layers.push({ name: 'courtLine', soup: lines, y: LAYER_Y.courtLine, color: PALETTE.courtLine });
 
   // Routes that are not in the street graph (runways, rails, canals).
   const routeLayers = new Set<GroundLayer>();
@@ -281,7 +309,7 @@ export function buildScene(ctx: GameContext, data: WorldData, sector?: { id: str
     if (AVENUE_KINDS.has(street.kind)) continue; // avenues are graph edges, drawn below
     const half = street.width / 2;
     const r = ribbon(street.centerline, half, half);
-    const layer: GroundLayer = { soup: ribbonSoup(r.positions, r.indices), y: LAYER_Y.barrier, color: BARRIER_SURFACE[street.kind] ?? PALETTE.asphalt };
+    const layer: GroundLayer = { name: 'route', soup: ribbonSoup(r.positions, r.indices), y: LAYER_Y.barrier, color: BARRIER_SURFACE[street.kind] ?? PALETTE.asphalt };
     routeLayers.add(layer);
     layers.push(layer);
   }
@@ -293,18 +321,33 @@ export function buildScene(ctx: GameContext, data: WorldData, sector?: { id: str
     ? { ...streets.graph, edges: streets.graph.edges.filter((e) => e.routeId === undefined || !insideAny(sector.cut.routes, midpoint(streets.graph.nodes[e.a]!, streets.graph.nodes[e.b]!))) }
     : streets.graph;
   const surf = buildStreetSurfaces(drawnGraph);
-  layers.push({ soup: surf.sidewalk, y: LAYER_Y.sidewalk, color: PALETTE.sidewalk });
-  for (const cls of STREET_LAYERS) layers.push({ soup: surf.carriageway[cls], y: LAYER_Y[cls], color: PALETTE.street[cls] });
-  layers.push({ soup: surf.centerSolid, y: LAYER_Y.marking, color: PALETTE.centerSolid });
-  layers.push({ soup: surf.centerDashed, y: LAYER_Y.marking, color: PALETTE.centerDashed });
+  layers.push({ name: 'sidewalk', soup: surf.sidewalk, y: LAYER_Y.sidewalk, color: PALETTE.sidewalk });
+  for (const cls of STREET_LAYERS) layers.push({ name: cls, soup: surf.carriageway[cls], y: LAYER_Y[cls], color: PALETTE.street[cls] });
+  layers.push({ name: 'marking', soup: surf.centerSolid, y: LAYER_Y.marking, color: PALETTE.centerSolid });
+  layers.push({ name: 'marking', soup: surf.centerDashed, y: LAYER_Y.marking, color: PALETTE.centerDashed });
 
   // A sector's street / block / court layers are clipped to what lies outside the rects of Act 1 and the sectors before it (exact triangle clip).
   const streetRects = sector ? subtractRects(baked, sector.cut.content) : undefined;
   // Routes are clipped against the owners' whole slice rects, everything else against what they actually draw.
   const routeRects = sector ? subtractRects(baked, sector.cut.routes) : undefined;
+  // Every layer but the land and the river rests on the land mesh AS DRAWN (a coarse drape: up to a metre off the ideal terrain), so no
+  // street, sidewalk or block can end up under the beige land; the ideal terrain only answers where no land triangle covers a point.
+  // A sector's roads can lie where an owner (Act 1, an earlier sector) draws the land: those meshes answer there too.
+  const ownLand = landSampler(landSoup, heightAt, heightAt);
+  const landHeight = chainSamplers([ownLand, ...(sector ? ownerLandSamplers(ctx, sector.id) : [])], heightAt).heightAt;
+  // A layer triangle that straddles a steep land crease (a bank, a carved bed) cannot follow it exactly: each vertex rests on the highest
+  // land within RISE_RADIUS of it, so the chord of a short triangle stays above the land it spans.
+  const landRise = (x: number, y: number): number => {
+    let h = landHeight(x, y);
+    for (const [dx, dy] of RISE_RING) h = Math.max(h, landHeight(x + dx * RISE_RADIUS, y + dy * RISE_RADIUS));
+    return h;
+  };
   const draped = layers.map((l, i) => {
+    if (i === 0) return l;
     const rects = routeLayers.has(l) ? routeRects : streetRects;
-    return i === 0 ? l : { ...l, soup: drapeSoup(rects ? clipSoupToRects(l.soup, rects) : l.soup, heightAt, DRAPE.layers) };
+    const soup = rects ? clipSoupToRects(l.soup, rects) : l.soup;
+    if (l.name === 'water') return { ...l, soup: drapeSoup(soup, heightAt, DRAPE.layers) };
+    return { ...l, soup: drapeSoup(soup, landRise, DRAPE.layers), heightFrom: landRise };
   });
   const ground = groundMesh(draped, sector ? `ground:${sector.id}` : 'city-ground', {
     heightAt,
@@ -314,12 +357,22 @@ export function buildScene(ctx: GameContext, data: WorldData, sector?: { id: str
 
   const tone = (b: CityBuilding): number =>
     city.landUse[b.block]?.use === 'commercial' ? PALETTE.buildingCommercial : PALETTE.buildingResidential;
-  scene.add(buildingsMesh(buildings, tone, (b) => terrain.footprintBase(b)));
+  const baseOf = (b: CityBuilding): number => terrain.footprintBase(b);
+  if (parseFeatureFlag(window.location.search, 'fogcull')) {
+    // Skyscrapers stay one always-drawn mesh; the rest are 400 m chunks the fog-cull plugin hides while fully fogged.
+    const { towers, chunks } = splitForFogCull(buildings, FOG_CULL.cell, FOG_CULL.towerMinHeight, (b) => specToScene(b.center));
+    if (towers.length > 0) scene.add(buildingsMesh(towers, tone, baseOf));
+    for (const chunk of chunks) {
+      const mesh = buildingsMesh(chunk, tone, baseOf);
+      scene.add(mesh);
+      registerFogCull(scene, mesh);
+    }
+  } else scene.add(buildingsMesh(buildings, tone, baseOf)); // ?fogcull=off: the single mesh, for A/B timing
   // Street lamps (night only, hidden by day): along the streets this build draws, on the sidewalk, on land, outside the rects a sector does not own.
   const lamps = streetLamps(drawnGraph).filter((p) => pointInPolygon(p, spec.land) && !(sector && insideAny(sector.cut.content, p)));
   scene.add(lampsGroup(lamps.map((p) => specToScene(p, heightAt(p.x, p.y))), sector ? `street-lamps:${sector.id}` : 'street-lamps'));
   // Skyline glints (night only): a few unfogged lit windows on the 40 m+ towers, so a far tower still shows through the night fog.
-  const glints = planSkylineGlints(buildings, spec.scale.storey, (b) => terrain.footprintBase(b));
+  const glints = parseFeatureFlag(window.location.search, 'glints') ? planSkylineGlints(buildings, spec.scale.storey, (b) => terrain.footprintBase(b)) : [];
   scene.add(
     glintsGroup(
       glints.map((g) => ({ ...specToScene({ x: g.x, y: g.y }, g.elevation), yaw: Math.atan2(g.nx, -g.ny), brightness: g.brightness, cool: g.cool })),

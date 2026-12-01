@@ -1,4 +1,5 @@
-import { BoxGeometry, CapsuleGeometry, Group, Mesh, MeshStandardMaterial } from 'three/webgpu';
+import { BoxGeometry, Group, Mesh, MeshStandardMaterial } from 'three/webgpu';
+import { headOf, personBodyGeometry, personHeadGeometry } from '../engine/person.ts';
 import type { GamePlugin } from '../ecs/plugin.ts';
 import { CameraControlKey, SectorWorldsKey, WorldDataKey } from './keys.ts';
 import { parseSpawnPoint } from '../sim/launch-flags.ts';
@@ -55,11 +56,15 @@ export const player: GamePlugin = {
 
     const mesh = new Group();
     const mat = new MeshStandardMaterial({ color: 0x14b8c4 });
-    const capsule = new Mesh(new CapsuleGeometry(TITO_BODY.radius, TITO_BODY.halfHeight * 2, 4, 12), mat);
-    capsule.position.y = CENTER_Y;
-    const nose = new Mesh(new BoxGeometry(0.2, 0.2, 0.3), new MeshStandardMaterial({ color: 0xffffff }));
-    nose.position.set(0, CENTER_Y + 0.35, -TITO_BODY.radius - 0.1);
-    mesh.add(capsule, nose);
+    const body3d = new Mesh(personBodyGeometry(TITO_BODY), mat);
+    const head3d = new Mesh(personHeadGeometry(TITO_BODY), new MeshStandardMaterial({ color: 0xe0b48c }));
+    body3d.position.y = CENTER_Y;
+    head3d.position.y = CENTER_Y;
+    const head = headOf(TITO_BODY);
+    // The white nose marks which way he faces; it sits on the face of the head.
+    const nose = new Mesh(new BoxGeometry(0.12, 0.12, 0.16), new MeshStandardMaterial({ color: 0xffffff }));
+    nose.position.set(0, head.centerY, -head.radius - 0.03);
+    mesh.add(body3d, head3d, nose);
     mesh.position.set(p0.x, p0.y, p0.z);
     ctx.view.scene.add(mesh);
 

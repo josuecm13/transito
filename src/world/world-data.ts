@@ -15,6 +15,7 @@ import { addTowers } from './streets/section/towers.ts';
 import { keepMainWalkComponent } from './walk-prune.ts';
 import type { LandCover } from './cover.ts';
 import { generateIsthmus, type Isthmus } from './proc/isthmus.ts';
+import { terminalBuilding } from './proc/airport.ts';
 import { gameSpecFromIsthmus } from './proc/game-spec.ts';
 import { ProcTerrain, coverFromIsthmus, waterFromIsthmus, type GameWater } from './proc/game-world.ts';
 
@@ -29,6 +30,8 @@ export type WorldData = {
   streets: StreetNetwork;
   city: City;
   buildings: CityBuilding[];
+  /** Buildings that are not street-pipeline parcels: the airport terminal. Rendered and collided like `buildings`. */
+  landmarkBuildings: CityBuilding[];
   walkGraph: StreetWalkGraph;
   /** Walk-graph fragments dropped so the walk graph is one component (src/world/walk-prune.ts): 0 / 0 for Act 1. */
   walkPruned: { fragments: number; nodes: number };
@@ -73,5 +76,10 @@ export function buildWorldData(rawYaml: string, isthmus?: Isthmus, build: { sect
   const terrain = new ProcTerrain(iso.height, slice.rect, { cell: g.cell, margin: g.margin, farCell: g.far.cell, bounds: spec.bounds });
   const water = waterFromIsthmus(iso, (x, y) => terrain.heightAt(x, y));
   const cover = coverFromIsthmus(iso);
-  return { spec, slice, streets, city, buildings: city.buildings, walkGraph, walkPruned: { fragments: walk.fragments, nodes: walk.nodes }, terrain, water, cover, isthmus: iso };
+  // The terminal (the generated airport's building) is not a street-pipeline parcel: carried apart, when the build covers it.
+  const terminal = terminalBuilding(iso.airport, spec.procedural.airport.apron.storeys, spec.scale.storey);
+  const r = slice.rect;
+  const covered = terminal.center.x >= r.minX && terminal.center.x <= r.maxX && terminal.center.y >= r.minY && terminal.center.y <= r.maxY;
+  const landmarkBuildings: CityBuilding[] = covered ? [{ ...terminal, parcel: -1, block: -1 }] : [];
+  return { spec, slice, streets, city, buildings: city.buildings, landmarkBuildings, walkGraph, walkPruned: { fragments: walk.fragments, nodes: walk.nodes }, terrain, water, cover, isthmus: iso };
 }

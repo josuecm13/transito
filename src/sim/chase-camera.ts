@@ -67,6 +67,61 @@ export function orbitStep(
   };
 }
 
+/** How far the view may tilt above the horizon-level orbit (degrees), once the camera is at its lowest orbit. */
+export const LOOK_UP_MAX_DEG = 60;
+
+/**
+ * Mouse orbit with look-up. Same yaw and pitch rules as `orbitStep`, but pushing the pitch below PITCH_LIMITS.minDeg does not
+ * lower the camera (it would go under the ground): the surplus tilts the view upward instead (`lookUpDeg`, 0..LOOK_UP_MAX_DEG).
+ * Moving back down first undoes the tilt, then raises the camera again.
+ */
+export function orbitLookStep(
+  yaw: number,
+  pitchDeg: number,
+  lookUpDeg: number,
+  dx: number,
+  dy: number,
+  radPerPx: number,
+  invertY: boolean,
+): { yaw: number; pitchDeg: number; lookUpDeg: number } {
+  const delta = (invertY ? -1 : 1) * dy * radPerPx / DEG; // > 0: look down, < 0: look up
+  let pitch = pitchDeg;
+  let up = lookUpDeg;
+  if (delta >= 0) {
+    const undo = Math.min(up, delta);
+    up -= undo;
+    pitch += delta - undo;
+  } else {
+    const lower = Math.min(pitch - PITCH_LIMITS.minDeg, -delta);
+    pitch -= lower;
+    up += -delta - lower;
+  }
+  return {
+    yaw: wrapAngle(yaw - dx * radPerPx),
+    pitchDeg: Math.min(PITCH_LIMITS.maxDeg, Math.max(PITCH_LIMITS.minDeg, pitch)),
+    lookUpDeg: Math.min(LOOK_UP_MAX_DEG, Math.max(0, up)),
+  };
+}
+
+/**
+ * Where the chase camera looks: the focus when `lookUpDeg` is 0, otherwise a point along the same heading with the view raised
+ * by `lookUpDeg` (the camera position does not change). Distance to the point is that to the focus.
+ */
+export function chaseLookAt(position: Vec3, focus: Vec3, lookUpDeg: number): Vec3 {
+  if (lookUpDeg === 0) return { ...focus };
+  const dx = focus.x - position.x;
+  const dz = focus.z - position.z;
+  const horizontal = Math.hypot(dx, dz);
+  const reach = Math.hypot(horizontal, focus.y - position.y);
+  if (horizontal < 1e-9) return { x: position.x, y: position.y + reach, z: position.z }; // straight down: tilt cannot pick a heading
+  const elevation = Math.atan2(focus.y - position.y, horizontal) + lookUpDeg * DEG;
+  return {
+    x: position.x + (dx / horizontal) * reach * Math.cos(elevation),
+    y: position.y + reach * Math.sin(elevation),
+    z: position.z + (dz / horizontal) * reach * Math.cos(elevation),
+  };
+}
+
 export const RECENTER = { delay: 1.5, halfLife: 0.4 };
 
 /**

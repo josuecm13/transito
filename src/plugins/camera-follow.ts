@@ -9,7 +9,8 @@ import {
   footRecenterTarget,
   lookBehindYaw,
   occludedDistance,
-  orbitStep,
+  chaseLookAt,
+  orbitLookStep,
   recenterYaw,
   smoothDistance,
 } from '../sim/chase-camera.ts';
@@ -46,6 +47,7 @@ export const cameraFollow: GamePlugin = {
     let wasChase = false;
     let idle = 0;
     let distance = 0;
+    let lookUp = 0; // degrees the view is tilted above the lowest orbit (mouse up past the floor)
 
     ctx.addSystem({
       name: 'camera-follow',
@@ -75,6 +77,7 @@ export const cameraFollow: GamePlugin = {
           wasChase = true;
           control.yaw = target?.yaw ?? 0; // start behind the heading
           control.pitchDeg = preset.pitchDeg;
+          lookUp = 0;
           distance = preset.distance;
           focus = undefined;
         }
@@ -83,9 +86,10 @@ export const cameraFollow: GamePlugin = {
         const m = c.input.takeMouseDelta();
         if (m.x !== 0 || m.y !== 0) {
           idle = 0;
-          const o = orbitStep(control.yaw, control.pitchDeg, m.x, m.y, SENSITIVITY_STEPS[control.settings.sensitivity] ?? 0.003, control.settings.invertY);
+          const o = orbitLookStep(control.yaw, control.pitchDeg, lookUp, m.x, m.y, SENSITIVITY_STEPS[control.settings.sensitivity] ?? 0.003, control.settings.invertY);
           control.yaw = o.yaw;
           control.pitchDeg = o.pitchDeg;
+          lookUp = o.lookUpDeg;
         } else idle += dt;
 
         const heading = target?.yaw ?? control.yaw;
@@ -123,7 +127,8 @@ export const cameraFollow: GamePlugin = {
         distance = smoothDistance(distance, goal, CHASE.distanceHalfLife, dt);
         const pose = chasePose(focus, control.yaw, control.pitchDeg, Math.min(distance, preset.distance));
         c.view.camera.position.set(pose.position.x, pose.position.y, pose.position.z);
-        c.view.camera.lookAt(pose.lookAt.x, pose.lookAt.y, pose.lookAt.z);
+        const look = chaseLookAt(pose.position, pose.lookAt, lookUp);
+        c.view.camera.lookAt(look.x, look.y, look.z);
       },
     });
   },

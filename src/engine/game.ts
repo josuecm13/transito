@@ -24,8 +24,10 @@ export async function createGame(opts: {
   canvas: HTMLCanvasElement;
   ui: HTMLElement;
   plugins: readonly GamePlugin[];
+  /** Called before each plugin's setup (done = plugins finished so far). The game yields a frame after it, so a loading screen can repaint. */
+  onProgress?: (done: number, total: number, plugin: string) => void;
 }): Promise<Game> {
-  const { canvas, ui, plugins } = opts;
+  const { canvas, ui, plugins, onProgress } = opts;
   const input = createInput(window);
   const physics = await createPhysics();
   const view = await createView(canvas);
@@ -47,7 +49,12 @@ export async function createGame(opts: {
     own: rootScope.own,
   };
 
-  for (const plugin of orderPlugins(plugins)) {
+  const ordered = orderPlugins(plugins);
+  for (const [i, plugin] of ordered.entries()) {
+    if (onProgress) {
+      onProgress(i, ordered.length, plugin.name);
+      await new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+    }
     try {
       await plugin.setup({ ...ctx, own: scopes.forPlugin(plugin.name).own });
     } catch (err) {

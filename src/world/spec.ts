@@ -1721,7 +1721,7 @@ function parseProcAirport(P: ProcReader, raw: unknown, path: string): AirportPar
   const headingRange = P.span(o.heading_range, `${path}.heading_range`);
   if (!(headingRange[0] >= 0 && headingRange[1] <= 180)) P.r.problems.push(`${path}.heading_range: expected degrees within [0, 180]`);
   const ap = `${path}.apron`;
-  const apron = P.sec(o.apron, ap, ['length', 'depth', 'building']) ?? {};
+  const apron = P.sec(o.apron, ap, ['length', 'depth', 'building', 'storeys']) ?? {};
   const building = P.r.pair(apron.building, `${ap}.building`);
   if (!(building[0] > 0 && building[1] > 0)) P.r.problems.push(`${ap}.building: expected [length, depth] > 0`);
   const runwayWidth = P.num(o, 'runway_width', path, 'pos');
@@ -1740,7 +1740,7 @@ function parseProcAirport(P: ProcReader, raw: unknown, path: string): AirportPar
     gradeReachMax: P.num(o, 'grade_reach_max', path, 'nonneg'),
     towards: P.at(o.towards, `${path}.towards`),
     headingRange,
-    apron: { length: P.num(apron, 'length', ap, 'pos'), depth: P.num(apron, 'depth', ap, 'pos'), building },
+    apron: { length: P.num(apron, 'length', ap, 'pos'), depth: P.num(apron, 'depth', ap, 'pos'), building, storeys: P.num(apron, 'storeys', ap, 'int1') },
     edgeMargin: P.num(o, 'edge_margin', path, 'nonneg'),
   };
 }

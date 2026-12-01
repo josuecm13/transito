@@ -458,7 +458,7 @@ procedural:
     margin: 50                  # m around the runways that must also be dry and flat
     distance_weight: 0.05       # penalty per metre from the hint, in metres of height spread
     heading_range: [10, 30]     # degrees clockwise from north
-    apron: { length: 520, depth: 110, building: [300, 45] }   # m
+    apron: { length: 520, depth: 110, building: [300, 45], storeys: 4 }   # m; the terminal building is extruded to `storeys` x scale.storey
     edge_margin: 200            # m inside the map frame
     towards: [2900, 1300]       # the terminal sits on this side (the city)
     culvert_penalty: 400        # m, score penalty for a field made entirely of river cells

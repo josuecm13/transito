@@ -4,6 +4,7 @@
  * the chosen rectangle and the terrain is levelled to its mean.
  */
 import type { Vec2 } from '../vec.ts';
+import type { Building } from '../blockout.ts';
 import { cellAt, sample, type FieldGrid, type MaskGrid } from './grid.ts';
 
 export interface AirportParams {
@@ -32,7 +33,7 @@ export interface AirportParams {
   /** Allowed runway headings, degrees clockwise from north (Tocumen's runways are ~29°). */
   readonly headingRange: readonly [number, number];
   /** Apron and terminal size (m): apron length along the runways, apron depth, terminal building size. */
-  readonly apron: { readonly length: number; readonly depth: number; readonly building: readonly [number, number] };
+  readonly apron: { readonly length: number; readonly depth: number; readonly building: readonly [number, number]; readonly storeys: number };
   /** The airfield stays this far inside the map frame (m). */
   readonly edgeMargin: number;
 }
@@ -150,6 +151,23 @@ export function siteAirport(height: FieldGrid, land: MaskGrid, water: MaskGrid, 
     buildingRing: rect(bC, d, p.apron.building[0] / 2, p.apron.building[1] / 2),
     taxiway,
     spread: best.spread,
+  };
+}
+
+/**
+ * The passenger terminal as a greybox building: the generated `buildingRing` extruded to `storeys` x `storeyHeight`
+ * (the ring is the footprint the 2D map already paints; its long side runs along the runways).
+ */
+export function terminalBuilding(a: AirportResult, storeys: number, storeyHeight: number): Building {
+  const r = a.buildingRing;
+  const centre = { x: (r[0]!.x + r[2]!.x) / 2, y: (r[0]!.y + r[2]!.y) / 2 };
+  return {
+    center: centre,
+    width: Math.hypot(r[1]!.x - r[0]!.x, r[1]!.y - r[0]!.y),
+    depth: Math.hypot(r[3]!.x - r[0]!.x, r[3]!.y - r[0]!.y),
+    height: storeys * storeyHeight,
+    angle: Math.atan2(a.dir.y, a.dir.x),
+    district: 'airport',
   };
 }
 

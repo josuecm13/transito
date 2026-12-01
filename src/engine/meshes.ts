@@ -173,6 +173,10 @@ export interface GroundLayer {
   color: number;
   /** Per-vertex colour (spec plane); overrides `color`. */
   colorAt?: (x: number, y: number) => number;
+  /** Label kept in the mesh's `userData.layers` (vertex range per layer) for headless checks. */
+  name?: string;
+  /** Height (m) the layer's vertices rest on, instead of `surface.heightAt` (e.g. the land mesh as drawn); `y` is added on top. */
+  heightFrom?: (x: number, y: number) => number;
 }
 
 /** Terrain the ground is draped over: height (m) and unit normal (spec axes: x east, y north, z up). */
@@ -203,14 +207,16 @@ export function groundMesh(layers: readonly GroundLayer[], name = 'ground', surf
   const c = new Color();
   let v = 0;
   let k = 0;
+  const ranges: { name: string; y: number; vertexStart: number; vertexCount: number; indexStart: number; indexCount: number }[] = [];
   for (const l of layers) {
     c.setHex(l.color);
     const base = v;
+    ranges.push({ name: l.name ?? '', y: l.y, vertexStart: v, vertexCount: l.soup.positions.length / 2, indexStart: k, indexCount: l.soup.indices.length });
     const p = l.soup.positions;
     for (let i = 0; i < p.length; i += 2) {
       const px = p[i] as number;
       const py = p[i + 1] as number;
-      const s = specToScene({ x: px, y: py }, l.y + (surface ? surface.heightAt(px, py) : 0));
+      const s = specToScene({ x: px, y: py }, l.y + (surface ? (l.heightFrom ?? surface.heightAt)(px, py) : 0));
       pos[v * 3] = s.x;
       pos[v * 3 + 1] = s.y;
       pos[v * 3 + 2] = s.z;
@@ -241,6 +247,7 @@ export function groundMesh(layers: readonly GroundLayer[], name = 'ground', surf
   const material = look ? look.materials.ground : new MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
   const mesh = asGround(new Mesh(geo, material), GROUND_ORDER.city);
   mesh.name = name;
+  mesh.userData.layers = ranges;
   return mesh;
 }
 
@@ -393,6 +400,46 @@ export function buildingsMesh<B extends Building>(buildings: B[], baseColor?: (b
   return surfaces() ? texturedBuildingsMesh(buildings, baseColor, baseY) : flatBuildingsMesh(buildings, baseColor, baseY);
 }
 
+/** Faces of a hipped roof (4: two trapezoids, two triangles written as quads with a doubled apex). */
+const HIP_FACES = 4;
+/** Rise (m) of the hipped roof of a one-storey building: it reads as a roof from street level and adds height to the stubby blocks. */
+export const HIP_RISE = 1.6;
+
+/**
+ * The hipped roof over a `width` x `depth` footprint whose walls end at `height` (local axes: x width, z depth, y up): the ridge
+ * runs along the longer side. Each face has 4 vertices counter-clockwise seen from outside and its unit outward normal.
+ */
+export function hipRoof(width: number, height: number, depth: number): { verts: [number, number, number][]; normal: [number, number, number] }[] {
+  const hw = width / 2;
+  const hd = depth / 2;
+  const top = height + HIP_RISE;
+  const along = hw >= hd; // ridge along x
+  const r = Math.abs(hw - hd);
+  const a: [number, number, number] = along ? [-r, top, 0] : [0, top, -r];
+  const b: [number, number, number] = along ? [r, top, 0] : [0, top, r];
+  const c00: [number, number, number] = [-hw, height, -hd];
+  const c10: [number, number, number] = [hw, height, -hd];
+  const c11: [number, number, number] = [hw, height, hd];
+  const c01: [number, number, number] = [-hw, height, hd];
+  // the faces, with their near-ridge vertices (a: low end of the ridge, b: high end)
+  const raw: [number, number, number][][] = along
+    ? [[c01, c11, b, a], [c10, c00, a, b], [c11, c10, b, b], [c00, c01, a, a]]
+    : [[c01, c11, b, b], [c10, c00, a, a], [c11, c10, b, a], [c00, c01, a, b]];
+  return raw.map((verts) => {
+    const [v0, v1, v2] = verts as [[number, number, number], [number, number, number], [number, number, number]];
+    const ux = v1[0] - v0[0], uy = v1[1] - v0[1], uz = v1[2] - v0[2];
+    let vx = v2[0] - v0[0], vy = v2[1] - v0[1], vz = v2[2] - v0[2];
+    if (vx === 0 && vy === 0 && vz === 0) { [vx, vy, vz] = [verts[3]![0] - v0[0], verts[3]![1] - v0[1], verts[3]![2] - v0[2]]; }
+    let n: [number, number, number] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    const l = Math.hypot(n[0], n[1], n[2]) || 1;
+    n = [n[0] / l, n[1] / l, n[2] / l];
+    // outward = away from the roof's centre column
+    const mx = (v0[0] + v1[0]) / 2, mz = (v0[2] + v1[2]) / 2;
+    if (n[0] * mx + n[2] * mz + n[1] * 0.5 < 0) return { verts: [verts[1]!, verts[0]!, verts[3]!, verts[2]!], normal: [-n[0], -n[1], -n[2]] };
+    return { verts, normal: n };
+  });
+}
+
 /**
  * Textured buildings: every building merged into ONE geometry (world-space positions, metric UVs, vertex colour) with two
  * material groups, the shared facade (4 walls) and roof (top face) materials: 2 draw calls for the whole city. A unit box
@@ -408,8 +455,11 @@ export function texturedBuildingsMesh<B extends Building>(buildings: B[], baseCo
   const tn = tpl.getAttribute('normal');
   const WALL_FACES = [0, 1, 4, 5]; // +x, -x, +z, -z
   const ROOF_FACE = 2; // +y (face 3, -y, is skipped)
+  const storeyM = look.repeats.facade.v / 2;
+  const pitched = (b: B): boolean => b.height <= storeyM + 1e-6; // one-storey buildings get a hipped roof
+  const nPitched = buildings.reduce((n, b) => n + (pitched(b) ? 1 : 0), 0);
   const nWall = buildings.length * WALL_FACES.length * 4;
-  const nRoof = buildings.length * 4;
+  const nRoof = (buildings.length - nPitched) * 4 + nPitched * HIP_FACES * 4;
   const total = nWall + nRoof;
   const pos = new Float32Array(total * 3);
   const nor = new Float32Array(total * 3);
@@ -417,7 +467,7 @@ export function texturedBuildingsMesh<B extends Building>(buildings: B[], baseCo
   const uv = new Float32Array(total * 2);
   const uv1 = new Float32Array(total * 2); // lit-pane atlas coordinates (channel 1); roofs keep 0, their material has no emissive map
   const storey = look.repeats.facade.v / 2;
-  const idx = new Uint32Array(buildings.length * (WALL_FACES.length + 1) * 6);
+  const idx = new Uint32Array(buildings.length * WALL_FACES.length * 6 + ((buildings.length - nPitched) + nPitched * HIP_FACES) * 6);
   const q = new Quaternion();
   const up = new Vector3(0, 1, 0);
   const p = new Vector3();
@@ -438,7 +488,29 @@ export function texturedBuildingsMesh<B extends Building>(buildings: B[], baseCo
     const frac = (b.height * 3.7) % 1;
     color.copy(base).multiplyScalar(0.75 + 0.5 * frac);
     const panes = paneLayout(b.center.x, b.center.y, b.height / storey);
-    const faces = [...WALL_FACES, ROOF_FACE];
+    const faces = pitched(b) ? WALL_FACES : [...WALL_FACES, ROOF_FACE];
+    if (pitched(b)) {
+      for (const face of hipRoof(b.width, b.height, b.depth)) {
+        const first = rv;
+        for (let k = 0; k < 4; k++) {
+          const v = face.verts[k] as [number, number, number];
+          p.set(v[0], v[1], v[2]).applyQuaternion(q);
+          nv.set(face.normal[0], face.normal[1], face.normal[2]).applyQuaternion(q);
+          const o = (first + k) * 3;
+          const u = metricUvs([c.x + p.x, p.y, c.z + p.z], [nv.x, nv.y, nv.z], repeats);
+          uv[(first + k) * 2] = u[0] as number;
+          uv[(first + k) * 2 + 1] = u[1] as number;
+          pos[o] = c.x + p.x;
+          pos[o + 1] = y0 + p.y;
+          pos[o + 2] = c.z + p.z;
+          nor[o] = nv.x; nor[o + 1] = nv.y; nor[o + 2] = nv.z;
+          col[o] = color.r; col[o + 1] = color.g; col[o + 2] = color.b;
+        }
+        idx[ri++] = first; idx[ri++] = first + 1; idx[ri++] = first + 2;
+        idx[ri++] = first; idx[ri++] = first + 2; idx[ri++] = first + 3;
+        rv += 4;
+      }
+    }
     for (const f of faces) {
       const first = f === ROOF_FACE ? rv : wv;
       for (let k = 0; k < 4; k++) {

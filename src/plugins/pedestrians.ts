@@ -1,4 +1,4 @@
-import { CapsuleGeometry, Color, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three/webgpu';
+import { Color, InstancedMesh, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three/webgpu';
 import type { RigidBody } from '@dimforge/rapier3d-compat';
 import type { GamePlugin } from '../ecs/plugin.ts';
 import type { Entity } from '../ecs/entity.ts';
@@ -11,6 +11,7 @@ import { createSpatialHash } from '../sim/spatial-hash.ts';
 import { followerPose, reverseFollower, stepFollower } from '../sim/follower.ts';
 import { isBlocked } from '../sim/avoidance.ts';
 import { planPopulation } from '../sim/population.ts';
+import { personGeometry } from '../engine/person.ts';
 import { PEDESTRIAN_BODY, centerY } from '../sim/body.ts';
 import { ownSceneAdditions } from '../engine/dispose-object.ts';
 
@@ -61,7 +62,7 @@ export const pedestrians: GamePlugin = {
     // Owned: scene.remove + geometry/material dispose on teardown.
     ownSceneAdditions(ctx.view.scene, ctx.own, () => {
       mesh = new InstancedMesh(
-        new CapsuleGeometry(PEDESTRIAN_BODY.radius, PEDESTRIAN_BODY.halfHeight * 2, 4, 8),
+        personGeometry(PEDESTRIAN_BODY),
         new MeshStandardMaterial({ roughness: 0.9 }),
         cfg.budget,
       );

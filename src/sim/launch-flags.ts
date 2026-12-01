@@ -5,6 +5,7 @@
  *   ?sector=colon,city-core  the named sectors (comma separated; they load in KNOWN_SECTORS order); no flag = DEFAULT_SECTORS
  *   ?time=night           start at dawn | midday | golden-hour | night (overrides the saved choice)
  *   ?textures=off        keep the flat vertex-colour look (default: procedural textures on buildings, roads and ground)
+ *   ?signals=off         no traffic signals (no simulator, heads or overlay); ?glints=off  no skyline glints (profiling switches)
  *   ?spawn=2400,1000      Tito starts at that spec point (x east, y north, metres); a landmark id still works (player plugin)
  */
 import type { Vec2 } from '../world/vec.ts';
@@ -46,4 +47,10 @@ export function parseTimeFlag(search: string): TimeOfDay | undefined {
 export function parseTexturesFlag(search: string): boolean {
   const v = new URLSearchParams(search).get('textures');
   return !(v !== null && ['off', '0', 'false', 'no', 'flat'].includes(v.trim().toLowerCase()));
+}
+
+/** A feature that is on unless `?<name>=off` (or `0` / `false` / `no`): `?signals=off`, `?glints=off`. Profiling switches, not settings. */
+export function parseFeatureFlag(search: string, name: string): boolean {
+  const v = new URLSearchParams(search).get(name);
+  return !(v !== null && ['off', '0', 'false', 'no'].includes(v.trim().toLowerCase()));
 }
